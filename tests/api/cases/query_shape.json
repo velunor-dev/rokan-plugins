@@ -1,0 +1,5 @@
+[
+  { "call": "queries.items", "error": { "kind": "script", "message": "a query must return an array of rows" } },
+  { "call": "queries.facts", "error": { "kind": "script",
+    "message": "queries.facts returned a promise; server.js functions must not be async" } }
+]

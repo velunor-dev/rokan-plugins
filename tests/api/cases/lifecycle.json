@@ -1,0 +1,98 @@
+[
+ {
+  "call": "prepare",
+  "ok": null,
+  "logs": [
+   "prepare arch:string data_dir:string id:string old_version:null package_dir:string version:string",
+   "contract 1.0.0 null undefined true"
+  ]
+ },
+ {
+  "call": "install",
+  "ok": null,
+  "logs": [
+   "install arch:string data_dir:string id:string old_version:null package_dir:string version:string",
+   "contract 1.0.0 null undefined true"
+  ]
+ },
+ {
+  "call": "uninstall",
+  "ok": null,
+  "logs": [
+   "uninstall arch:string data_dir:string id:string old_version:null package_dir:string version:string",
+   "contract 1.0.0 null undefined true"
+  ]
+ },
+ {
+  "call": "update",
+  "old_version": "0.9.0",
+  "ok": null,
+  "logs": [
+   "update arch:string data_dir:string id:string old_version:string package_dir:string version:string",
+   "contract 1.0.0 0.9.0 undefined true"
+  ]
+ },
+ {
+  "call": "update",
+  "error": {
+   "kind": "args",
+   "message": "update needs the version it replaces (--old-version)"
+  }
+ },
+ {
+  "call": "install",
+  "old_version": "0.9.0",
+  "error": {
+   "kind": "args",
+   "message": "--old-version is only for update"
+  }
+ },
+ {
+  "call": "prepare",
+  "args": {},
+  "error": {
+   "kind": "args",
+   "message": "prepare takes no arguments"
+  }
+ },
+ {
+  "call": "install",
+  "args": {},
+  "error": {
+   "kind": "args",
+   "message": "install takes no arguments"
+  }
+ },
+ {
+  "call": "update",
+  "args": {},
+  "error": {
+   "kind": "args",
+   "message": "update takes no arguments"
+  },
+  "old_version": "0.9.0"
+ },
+ {
+  "call": "uninstall",
+  "args": {},
+  "error": {
+   "kind": "args",
+   "message": "uninstall takes no arguments"
+  }
+ },
+ {
+  "call": "reinstall",
+  "error": {
+   "kind": "args",
+   "message": "\"reinstall\" is not prepare, install, update, uninstall, services, logs, queries.<id> or actions.<id>"
+  }
+ },
+ {
+  "call": "install",
+  "stop_services": true,
+  "error": {
+   "kind": "args",
+   "message": "--stop-services is only for uninstall"
+  }
+ }
+]

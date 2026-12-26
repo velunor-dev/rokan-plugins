@@ -1,0 +1,14 @@
+[
+ {
+  "call": "install",
+  "ok": null,
+  "logs": []
+ },
+ {
+  "call": "queries.items",
+  "error": {
+   "kind": "script",
+   "message": "server.js does not export queries.items"
+  }
+ }
+]

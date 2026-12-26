@@ -1,0 +1,13 @@
+[
+ {
+  "call": "actions.run",
+  "logs": [
+   "nobody\n/\n/nonexistent\n"
+  ],
+  "error": {
+   "kind": "script",
+   "message": "server.js:4: rokan.exec: no user \"no-such-user-here\""
+  },
+  "host": true
+ }
+]

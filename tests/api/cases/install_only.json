@@ -1,0 +1,27 @@
+[
+ {
+  "call": "update",
+  "old_version": "0.9.0",
+  "ok": null,
+  "logs": [
+   "install old_version=0.9.0"
+  ]
+ },
+ {
+  "call": "install",
+  "ok": null,
+  "logs": [
+   "install old_version=null"
+  ]
+ },
+ {
+  "call": "prepare",
+  "ok": null,
+  "logs": []
+ },
+ {
+  "call": "uninstall",
+  "ok": null,
+  "logs": []
+ }
+]

@@ -1,0 +1,654 @@
+//! Manifest rules: one valid manifest, then one edit per rule with the error it must produce.
+
+use rokan_plugin_core::manifest::{self, Manifest};
+use rokan_plugin_core::package;
+use serde_json::json;
+use std::path::Path;
+use std::process::Command;
+
+const BASE: &str = r#"
+api = 1
+id = "demo"
+version = "1.2.3"
+name = { en = "Demo", zh-Hans = "演示" }
+summary = { en = "A demo" }
+author = "Rokan"
+agent = "0.1.0"
+
+[packages]
+apt = ["demo-server"]
+dnf = ["demo"]
+
+[[services]]
+unit = { apt = "demo-server.service", dnf = "demo.service" }
+
+[[ports]]
+port = 80
+protocol = "tcp"
+label = { en = "Web" }
+
+[[logs]]
+unit = "demo.service"
+
+[[queries]]
+id = "items"
+label = { en = "Items" }
+columns = [
+  { id = "name", label = { en = "Name" }, chars = "a-z0-9_", max = 16 },
+  { id = "size", label = { en = "Size" }, kind = "bytes", ui = { format = "size" } },
+]
+
+[[actions]]
+id = "create"
+on = "items"
+label = { en = "New" }
+fields = [
+  { id = "name", kind = "text", chars = "a-z", min = 1, max = 16, label = { en = "Name" }, ui = { check = "check_name" } },
+  { id = "secret", kind = "secret", min = 8, max = 64, optional = true, label = { en = "Secret" }, ui = { visible = "wants" } },
+]
+
+[[actions]]
+id = "remove"
+on = "items"
+row = true
+danger = true
+label = { en = "Delete" }
+"#;
+
+fn errors(text: &str) -> Vec<String> {
+    match Manifest::from_toml(text) {
+        Ok(m) => m.validate(),
+        Err(e) => vec![e],
+    }
+}
+
+#[test]
+fn a_table_holds_fewer_columns_than_a_status() {
+    let with = |kind: &str, count: usize| {
+        let extra: String = (2..count)
+            .map(|i| format!("  {{ id = \"c{i}\", label = {{ en = \"C\" }} }},\n"))
+            .collect();
+        let toml = BASE.replacen(
+            "kind = \"bytes\", ui = { format = \"size\" } },\n",
+            &format!("kind = \"bytes\" }},\n{extra}"),
+            1,
+        );
+        match kind {
+            "status" => toml
+                .replacen("id = \"items\"\n", "id = \"items\"\nkind = \"status\"\n", 1)
+                .replacen(", chars = \"a-z0-9_\", max = 16 }", " }", 1)
+                .replacen("row = true\n", "", 1),
+            _ => toml,
+        }
+    };
+    assert_eq!(errors(&with("table", 8)), Vec::<String>::new());
+    assert_eq!(
+        errors(&with("table", 9)),
+        ["queries[0].columns: a table must have 1 to 8 columns"]
+    );
+    assert_eq!(errors(&with("status", 16)), Vec::<String>::new());
+    assert_eq!(
+        errors(&with("status", 17)),
+        ["queries[0].columns: must have 1 to 16 columns"]
+    );
+}
+
+#[test]
+fn base_is_valid() {
+    assert_eq!(errors(BASE), Vec::<String>::new());
+    let m = Manifest::from_toml(BASE).unwrap();
+    assert_eq!(m.managers(), ["apt", "dnf"]);
+    let names: Vec<_> = m
+        .ui_functions()
+        .into_iter()
+        .map(|(_, p, n)| format!("{p}={n}"))
+        .collect();
+    assert_eq!(names, ["format=size", "check=check_name", "visible=wants"]);
+}
+
+#[test]
+fn every_rule_has_an_error() {
+    let cases: &[(&str, &str, &str)] = &[
+        ("api = 1", "api = 2", "api: must be 1"),
+        ("id = \"demo\"", "id = \"Demo\"", "id: must be 2 to 32"),
+        ("id = \"demo\"", "id = \"d\"", "id: must be 2 to 32"),
+        ("version = \"1.2.3\"", "version = \"1.2\"", "version: must be three"),
+        ("version = \"1.2.3\"", "version = \"1.02.3\"", "version: must be three"),
+        ("agent = \"0.1.0\"", "agent = \"latest\"", "agent: must be three"),
+        (
+            "name = { en = \"Demo\", zh-Hans = \"演示\" }",
+            "name = { zh-Hans = \"演示\" }",
+            "name: needs an en entry",
+        ),
+        (
+            "name = { en = \"Demo\", zh-Hans = \"演示\" }",
+            "name = { en = \"A\\nB\" }",
+            "name.en: must be 1 to 64",
+        ),
+        (
+            "summary = { en = \"A demo\" }",
+            "summary = { en = \"x\", \"z h\" = \"y\" }",
+            "is not a language tag",
+        ),
+        ("author = \"Rokan\"", "author = \"\"", "author: must be 1 to 64"),
+        (
+            "agent = \"0.1.0\"",
+            "agent = \"0.1.0\"\nrequires = [\"podman\"]",
+            "requires: \"podman\" is not one of",
+        ),
+        (
+            "agent = \"0.1.0\"",
+            "agent = \"0.1.0\"\npermissions = [\"network\", \"network\"]",
+            "\"network\" appears twice",
+        ),
+        (
+            "agent = \"0.1.0\"",
+            "agent = \"0.1.0\"\nlicence = \"x\"",
+            "unknown field `licence`",
+        ),
+        (
+            "dnf = [\"demo\"]",
+            "dnf = [\"-demo\"]",
+            "packages.dnf: \"-demo\" is not a package name",
+        ),
+        ("dnf = [\"demo\"]", "dnf = [\"demo; rm\"]", "is not a package name"),
+        ("dnf = [\"demo\"]", "dnf = [\"demo-\"]", "is not a package name"),
+        (
+            "{ apt = \"demo-server.service\", dnf = \"demo.service\" }",
+            "{ apt = \"demo-server.service\" }",
+            "services[0].unit: needs a value for dnf",
+        ),
+        (
+            "unit = \"demo.service\"",
+            "unit = \"demo\"",
+            "logs[0].unit: \"demo\" is not a systemd service name",
+        ),
+        (
+            "unit = \"demo.service\"",
+            "unit = \"demo@*.service\"",
+            "is not a systemd service name",
+        ),
+        ("port = 80", "port = 0", "ports[0].port: must be 1 to 65535"),
+        ("port = 80", "port = 70000", "invalid value"),
+        ("protocol = \"tcp\"", "protocol = \"sctp\"", "unknown variant `sctp`"),
+        ("id = \"items\"", "id = \"Items\"", "queries[0].id: \"Items\" must be"),
+        (
+            "chars = \"a-z0-9_\", max = 16 }",
+            "}",
+            "the first column of a table identifies the row and needs chars and max",
+        ),
+        (
+            "chars = \"a-z0-9_\", max = 16",
+            "chars = \"z-a\", max = 16",
+            "range z-a is backwards",
+        ),
+        (
+            "chars = \"a-z0-9_\", max = 16",
+            "chars = \"a-z\", max = 2000",
+            "queries[0].columns[0].max: must be 1 to 1024",
+        ),
+        (
+            "kind = \"bytes\", ui",
+            "kind = \"bytes\", max = 3, ui",
+            "only the first column of a table takes chars and max",
+        ),
+        (
+            "ui = { format = \"size\" }",
+            "ui = { format = \"1size\" }",
+            "is not a JavaScript function name",
+        ),
+        (
+            "on = \"items\"\nlabel = { en = \"New\" }",
+            "on = \"things\"\nlabel = { en = \"New\" }",
+            "actions[0].on: no query is called \"things\"",
+        ),
+        (
+            "on = \"items\"\nrow = true",
+            "row = true",
+            "actions[1].row: row actions need on",
+        ),
+        (
+            "{ id = \"name\", kind = \"text\", chars = \"a-z\",",
+            "{ id = \"name\", kind = \"text\",",
+            "a text field needs chars",
+        ),
+        (
+            "chars = \"a-z\", min = 1, max = 16",
+            "chars = \"a-z\", min = 1",
+            "needs max",
+        ),
+        (
+            "chars = \"a-z\", min = 1, max = 16",
+            "chars = \"a-z\", min = 20, max = 16",
+            "needs 0 <= min <= max",
+        ),
+        (
+            "chars = \"a-z\", min = 1, max = 16",
+            "chars = \"a-zé\", min = 1, max = 16",
+            "printable ASCII",
+        ),
+        (
+            "chars = \"a-z\", min = 1, max = 16",
+            "chars = \"a-z\", min = 1, max = 16, default = \"A\"",
+            "actions[0].fields[0].default: may only contain",
+        ),
+        (
+            "{ id = \"name\", kind = \"text\"",
+            "{ id = \"row\", kind = \"text\"",
+            "\"row\" is reserved",
+        ),
+        (
+            "kind = \"secret\", min = 8, max = 64, optional = true",
+            "kind = \"secret\", min = 8, max = 64",
+            "ui.js can hide or disable this field",
+        ),
+        (
+            "kind = \"secret\", min = 8, max = 64",
+            "kind = \"secret\", min = 8, max = 64, default = \"x\"",
+            "does not take a default",
+        ),
+        (
+            "kind = \"secret\", min = 8, max = 64",
+            "kind = \"secret\", chars = \"a\", min = 8, max = 64",
+            "does not take chars",
+        ),
+        (
+            "kind = \"secret\", min = 8, max = 64",
+            "kind = \"secret\", min = 8, max = 5000",
+            "1 <= max <= 1024",
+        ),
+        (
+            "kind = \"secret\", min = 8, max = 64, optional = true",
+            "kind = \"number\", min = 1, max = 9, optional = true",
+            "does not take optional",
+        ),
+        (
+            "kind = \"secret\", min = 8, max = 64, optional = true",
+            "kind = \"number\", min = 1",
+            "a number field needs min and max",
+        ),
+        (
+            "kind = \"secret\", min = 8, max = 64, optional = true",
+            "kind = \"number\", min = 1, max = 9007199254740992",
+            "min and max must be within ±9007199254740991",
+        ),
+        (
+            "kind = \"secret\", min = 8, max = 64, optional = true",
+            "kind = \"number\", min = -9007199254740992, max = 1",
+            "min and max must be within ±9007199254740991",
+        ),
+        (
+            "kind = \"secret\", min = 8, max = 64, optional = true",
+            "kind = \"number\", min = 1, max = 9, default = 10",
+            "default: must be 1 to 9",
+        ),
+        (
+            "kind = \"secret\", min = 8, max = 64, optional = true",
+            "kind = \"bool\", default = 1",
+            "default: must be a boolean",
+        ),
+        (
+            "kind = \"secret\", min = 8, max = 64, optional = true",
+            "kind = \"choice\"",
+            "a choice field needs 1 to 64 options",
+        ),
+        (
+            "kind = \"secret\", min = 8, max = 64, optional = true",
+            "kind = \"choice\", options = [{ value = \"A\", label = { en = \"A\" } }]",
+            "must be 1 to 64 characters of a-z",
+        ),
+        (
+            "kind = \"secret\", min = 8, max = 64, optional = true",
+            "kind = \"choice\", default = \"b\", options = [{ value = \"a\", label = { en = \"A\" } }]",
+            "default: is not one of the options",
+        ),
+        (
+            "kind = \"secret\", min = 8, max = 64, optional = true",
+            "kind = \"password\"",
+            "unknown variant `password`",
+        ),
+        (
+            "id = \"remove\"",
+            "id = \"create\"",
+            "actions: \"create\" appears twice",
+        ),
+    ];
+    for (from, to, expected) in cases {
+        assert!(BASE.contains(from), "{from:?} is not in the base manifest");
+        let text = BASE.replacen(from, to, 1);
+        let got = errors(&text);
+        assert!(
+            got.iter().any(|e| e.contains(expected)),
+            "{to:?}: expected {expected:?}, got {got:?}"
+        );
+    }
+}
+
+#[test]
+fn packages_decide_the_managers() {
+    let all = BASE.replace("[packages]\napt = [\"demo-server\"]\ndnf = [\"demo\"]\n", "");
+    let m = Manifest::from_toml(&all).unwrap();
+    assert_eq!(m.managers(), ["apt", "dnf", "pacman"]);
+    assert!(m.validate().iter().any(|e| e.contains("needs a value for pacman")));
+}
+
+#[test]
+fn values() {
+    let m = Manifest::from_toml(BASE).unwrap();
+    let name = &m.actions[0].fields[0];
+    let secret = &m.actions[0].fields[1];
+    for (field, value, ok) in [
+        (name, json!("abc"), true),
+        (name, json!(""), false),
+        (name, json!("abc1"), false),
+        (name, json!(3), false),
+        (secret, json!(""), true),
+        (secret, json!("1234567"), false),
+        (secret, json!("пароль密码ok"), true),
+        (secret, json!("tab\there"), false),
+        (secret, json!("bidi\u{202e}xxxx"), true),
+    ] {
+        assert_eq!(manifest::check_value(field, &value).is_ok(), ok, "{} {value}", field.id);
+    }
+    let wide = BASE.replace(
+        "kind = \"secret\", min = 8, max = 64, optional = true",
+        "kind = \"number\", min = -9007199254740991, max = 9007199254740991",
+    );
+    let wide = Manifest::from_toml(&wide).unwrap();
+    let number = &wide.actions[0].fields[1];
+    for (value, ok) in [
+        (json!(9007199254740991_i64), true),
+        (json!(-9007199254740991_i64), true),
+        (json!(9007199254740992_i64), false),
+        (json!(1.5), false),
+    ] {
+        assert_eq!(manifest::check_value(number, &value).is_ok(), ok, "{value}");
+    }
+    let q = &m.queries[0];
+    for (row, ok) in [
+        ("abc_1", true),
+        ("", false),
+        ("a b", false),
+        ("aaaaaaaaaaaaaaaaa", false),
+    ] {
+        assert_eq!(manifest::check_row(q, row).is_ok(), ok, "{row:?}");
+    }
+}
+
+#[test]
+fn chars_spec() {
+    let set = manifest::chars("a-c-").unwrap();
+    assert!(manifest::in_set(set, "abc-"));
+    assert!(!manifest::in_set(set, "d"));
+    let set = manifest::chars("-x").unwrap();
+    assert!(manifest::in_set(set, "-x") && !manifest::in_set(set, "y"));
+    assert!(manifest::chars("").is_err());
+    assert!(manifest::chars("a\tb").is_err());
+}
+
+#[test]
+fn canonical_json_is_sorted_and_parses_back() {
+    let reordered =
+        BASE.replacen("author = \"Rokan\"\n", "", 1)
+            .replacen("api = 1\n", "api = 1\nauthor = \"Rokan\"\n", 1);
+    let a = manifest::canonical_json(BASE).unwrap();
+    assert_eq!(a, manifest::canonical_json(&reordered).unwrap());
+    let m = Manifest::from_json(&a).unwrap();
+    assert!(m.validate().is_empty());
+}
+
+#[test]
+fn canonical_json_bytes() {
+    let toml = r#"
+version = "1.0.0"
+id = "x"
+api = 1
+summary = { en = "A b", de = "C" }
+name = { en = "X" }
+author = "R"
+agent = "0.1.0"
+
+[[ports]]
+port = 80
+protocol = "tcp"
+label = { en = "Web" }
+"#;
+    let expected = concat!(
+        r#"{"agent":"0.1.0","api":1,"author":"R","id":"x","name":{"en":"X"},"#,
+        r#""ports":[{"label":{"en":"Web"},"port":80,"protocol":"tcp"}],"#,
+        r#""summary":{"de":"C","en":"A b"},"version":"1.0.0"}"#
+    );
+    assert_eq!(
+        String::from_utf8(manifest::canonical_json(toml).unwrap()).unwrap(),
+        expected
+    );
+}
+
+const SOURCES: &str = r#"
+api = 1
+id = "demo"
+version = "1.0.0"
+name = { en = "Demo" }
+summary = { en = "A demo" }
+author = "Rokan"
+agent = "0.1.0"
+
+[[services]]
+from = "units"
+
+[[logs]]
+from = "sources"
+
+[[logs]]
+file = { apt = "/var/log/demo/demo.log", dnf = "/var/log/demo.log", pacman = "/var/log/demo.log" }
+
+[[ports]]
+port = 6379
+protocol = "tcp"
+label = { en = "Clients" }
+current = "settings.port"
+
+[[queries]]
+id = "units"
+label = { en = "Units" }
+columns = [{ id = "unit", label = { en = "Unit" }, chars = "A-Za-z0-9:_.@-", max = 256 }]
+
+[[queries]]
+id = "sources"
+label = { en = "Logs" }
+columns = [{ id = "source", label = { en = "Source" }, chars = "A-Za-z0-9:_.@/+-", max = 256 }]
+
+[[queries]]
+id = "settings"
+kind = "status"
+label = { en = "Settings" }
+columns = [{ id = "port", label = { en = "Port" }, kind = "number" }]
+
+[[actions]]
+id = "create"
+label = { en = "New" }
+danger = true
+confirm = { en = "Restarts the server." }
+fields = [
+  { id = "owner", kind = "choice", options_from = "units", chars = "A-Za-z0-9_", min = 1, max = 63, default = "postgres", label = { en = "Owner" } },
+]
+"#;
+
+#[test]
+fn names_ports_and_options_from_queries() {
+    assert_eq!(errors(SOURCES), Vec::<String>::new());
+    let m = Manifest::from_toml(SOURCES).unwrap();
+    let owner = &m.actions[0].fields[0];
+    for (value, ok) in [
+        (json!("app"), true),
+        (json!("any_role"), true),
+        (json!("a b"), false),
+        (json!(""), false),
+    ] {
+        assert_eq!(manifest::check_value(owner, &value).is_ok(), ok, "{value}");
+    }
+    for (path, ok) in [
+        ("/var/log/postgresql/postgresql-17-main.log", true),
+        ("postgresql.log", false),
+        ("/var/log/../etc/shadow", false),
+        ("/var//log", false),
+        ("/var/log/", false),
+        ("/var/log/a b.log", false),
+    ] {
+        assert_eq!(manifest::log_file(path), ok, "{path}");
+    }
+    for (from, to, expected) in [
+        (
+            "confirm = { en = \"Restarts the server.\" }",
+            "confirm = { de = \"x\" }",
+            "actions[0].confirm: needs an en entry",
+        ),
+        (
+            "confirm = { en = \"Restarts the server.\" }",
+            "confirm = { en = \"\"\"a\nb\"\"\" }",
+            "actions[0].confirm.en: must be 1 to 200 characters",
+        ),
+        (
+            "from = \"units\"",
+            "from = \"nope\"",
+            "services[0].from: no query is called \"nope\"",
+        ),
+        (
+            "from = \"units\"",
+            "from = \"settings\"",
+            "services[0].from: must name a table query",
+        ),
+        (
+            "[[services]]\nfrom = \"units\"",
+            "[[services]]\nfile = \"/var/log/x.log\"",
+            "services[0]: needs unit or from",
+        ),
+        (
+            "[[logs]]\nfrom = \"sources\"",
+            "[[logs]]\nfrom = \"sources\"\nunit = \"x.service\"",
+            "logs[0]: needs exactly one of unit, file or from",
+        ),
+        (
+            "file = { apt = \"/var/log/demo/demo.log\"",
+            "file = { apt = \"var/log/x\"",
+            "\"var/log/x\" is not an absolute file path",
+        ),
+        (
+            "current = \"settings.port\"",
+            "current = \"settings.nope\"",
+            "ports[0].current: must be <status query>.<column>",
+        ),
+        (
+            "current = \"settings.port\"",
+            "current = \"units.unit\"",
+            "ports[0].current: must be <status query>.<column>",
+        ),
+        (
+            "options_from = \"units\"",
+            "options_from = \"settings\"",
+            "options_from: must name a table query",
+        ),
+        (
+            "options_from = \"units\", chars = \"A-Za-z0-9_\", min = 1, max = 63,",
+            "options_from = \"units\",",
+            "a choice field with options_from needs chars and max",
+        ),
+        (
+            "options_from = \"units\",",
+            "options_from = \"units\", options = [{ value = \"a\", label = { en = \"A\" } }],",
+            "takes options or options_from, not both",
+        ),
+        (
+            "danger = true\n",
+            "",
+            "actions[0].confirm: only a danger = true action asks for confirmation",
+        ),
+        (
+            "{ id = \"port\", label = { en = \"Port\" }, kind = \"number\" }",
+            "{ id = \"port\", label = { en = \"Port\" } }",
+            "ports[0].current: must name a number column",
+        ),
+        (
+            "id = \"create\"\n",
+            "id = \"create\"\non = \"units\"\n",
+            "actions[0].on: \"units\" is shown through [[services]] or [[logs]], which have no buttons of their own",
+        ),
+        (
+            "[[logs]]\nfrom = \"sources\"",
+            "[[logs]]\nfrom = \"units\"",
+            "logs[0].from: \"units\" already names [[services]]; one query names services or logs, not both",
+        ),
+    ] {
+        assert!(SOURCES.contains(from), "{from:?}");
+        let got = errors(&SOURCES.replacen(from, to, 1));
+        assert!(
+            got.iter().any(|e| e.contains(expected)),
+            "{to:?}: expected {expected:?}, got {got:?}"
+        );
+    }
+}
+
+#[test]
+fn manifest_subcommand_prints_canonical_json() {
+    let redis = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins/redis");
+    let out = Command::new(env!("CARGO_BIN_EXE_rokan-plugin"))
+        .arg("manifest")
+        .arg(&redis)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let tmp = tempfile::tempdir().unwrap();
+    let archive = rokan_plugin::package::pack(&redis, tmp.path(), "redis", "1.0.0").unwrap();
+    let packed = package::read(&std::fs::read(archive).unwrap()).unwrap();
+    assert_eq!(out.stdout, packed.manifest_json);
+}
+
+#[test]
+fn manifest_subcommand_fails_when_it_cannot_write() {
+    let redis = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins/redis");
+    // A pipe whose reading end is already closed: every write fails with EPIPE.
+    let mut fds = [0; 2];
+    assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
+    unsafe { libc::close(fds[0]) };
+    let closed = unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fds[1]) };
+    let out = Command::new(env!("CARGO_BIN_EXE_rokan-plugin"))
+        .arg("manifest")
+        .arg(&redis)
+        .stdout(closed)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).starts_with("stdout: "),
+        "{:?}",
+        out.stderr
+    );
+}
+
+/// The contract cases run from committed `plugin.json` files, since a host without TOML runs them too: the one in
+/// tests/api/package and one per case that brings its own manifest.
+#[test]
+fn contract_package_json_is_current() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let package = "tests/api/package";
+    let mut pairs = vec![(
+        package.to_owned(),
+        format!("{package}/plugin.toml"),
+        format!("{package}/plugin.json"),
+    )];
+    for entry in std::fs::read_dir(root.join("tests/api/cases")).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        if let Some(stem) = name.strip_suffix(".toml") {
+            let toml = format!("tests/api/cases/{name}");
+            pairs.push((toml.clone(), toml, format!("tests/api/cases/{stem}.plugin.json")));
+        }
+    }
+    assert!(pairs.len() > 1);
+    for (argument, toml, json) in pairs {
+        let expected = manifest::canonical_json(&std::fs::read_to_string(root.join(&toml)).unwrap()).unwrap();
+        assert!(
+            std::fs::read(root.join(&json)).is_ok_and(|got| got == expected),
+            "{json} is not current; run `rokan-plugin manifest {argument} > {json}`"
+        );
+    }
+}

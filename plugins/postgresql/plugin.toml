@@ -1,0 +1,101 @@
+api = 1
+id = "postgresql"
+version = "1.0.2"
+name = { en = "PostgreSQL", zh-Hans = "PostgreSQL" }
+summary = { en = "Relational database", zh-Hans = "关系型数据库" }
+author = "Rokan"
+agent = "0.1.0"
+
+[packages]
+apt = ["postgresql"]
+dnf = ["postgresql-server"]
+pacman = ["postgresql"]
+
+# postgresql.service is the managed service everywhere. On Debian and Ubuntu it only starts and stops the clusters
+# (postgresql@<version>-<name>.service) whose start.conf says auto, Debian's rule; each cluster is listed for display
+# and its own buttons through the units query, and writes its log to a file under /var/log/postgresql rather than to
+# the journal, which the logs query names.
+[[services]]
+unit = "postgresql.service"
+
+[[services]]
+from = "units"
+
+[[ports]]
+port = 5432
+protocol = "tcp"
+label = { en = "Database", zh-Hans = "数据库" }
+
+[[logs]]
+from = "logs"
+
+[[queries]]
+id = "databases"
+label = { en = "Databases", zh-Hans = "数据库" }
+columns = [
+  { id = "name", label = { en = "Name", zh-Hans = "名称" }, chars = "A-Za-z0-9_.$-", max = 63 },
+  { id = "owner", label = { en = "Owner", zh-Hans = "所有者" } },
+  { id = "size", label = { en = "Size", zh-Hans = "大小" }, kind = "bytes" },
+]
+
+[[queries]]
+id = "roles"
+label = { en = "Roles", zh-Hans = "角色" }
+columns = [
+  { id = "name", label = { en = "Name", zh-Hans = "名称" }, chars = "A-Za-z0-9_.$-", max = 63 },
+  { id = "login", label = { en = "Can log in", zh-Hans = "可登录" }, kind = "bool" },
+  { id = "superuser", label = { en = "Superuser", zh-Hans = "超级用户" }, kind = "bool" },
+]
+
+[[queries]]
+id = "units"
+label = { en = "Services", zh-Hans = "服务" }
+columns = [{ id = "unit", label = { en = "Unit", zh-Hans = "单元" }, chars = "A-Za-z0-9:_.@-", max = 256 }]
+
+[[queries]]
+id = "logs"
+label = { en = "Logs", zh-Hans = "日志" }
+columns = [{ id = "source", label = { en = "Source", zh-Hans = "来源" }, chars = "A-Za-z0-9:_.@/+-", max = 256 }]
+
+[[actions]]
+id = "create_database"
+on = "databases"
+label = { en = "New database", zh-Hans = "新建数据库" }
+fields = [
+  { id = "name", kind = "text", chars = "a-z0-9_", min = 1, max = 63, label = { en = "Name", zh-Hans = "名称" } },
+  { id = "owner", kind = "choice", options_from = "roles", chars = "A-Za-z0-9_.$-", min = 1, max = 63, default = "postgres", label = { en = "Owner role", zh-Hans = "所有者角色" } },
+]
+
+[[actions]]
+id = "drop_database"
+on = "databases"
+row = true
+danger = true
+confirm = { en = "Deletes the database and all its data, closing its open connections. This cannot be undone.", zh-Hans = "删除该数据库及其全部数据，并断开其连接。此操作无法撤销。" }
+label = { en = "Delete", zh-Hans = "删除" }
+
+[[actions]]
+id = "create_role"
+on = "roles"
+label = { en = "New role", zh-Hans = "新建角色" }
+fields = [
+  { id = "name", kind = "text", chars = "a-z0-9_", min = 1, max = 63, label = { en = "Name", zh-Hans = "名称" }, ui = { check = "role_name" } },
+  { id = "password", kind = "secret", min = 8, max = 128, label = { en = "Password", zh-Hans = "密码" } },
+]
+
+[[actions]]
+id = "set_password"
+on = "roles"
+row = true
+label = { en = "Change password", zh-Hans = "更改密码" }
+fields = [
+  { id = "password", kind = "secret", min = 8, max = 128, label = { en = "New password", zh-Hans = "新密码" } },
+]
+
+[[actions]]
+id = "drop_role"
+on = "roles"
+row = true
+danger = true
+confirm = { en = "Deletes the role. PostgreSQL refuses while the role still owns something.", zh-Hans = "删除该角色。角色仍拥有对象时 PostgreSQL 会拒绝。" }
+label = { en = "Delete", zh-Hans = "删除" }

@@ -1,0 +1,28 @@
+[
+ {
+  "call": "prepare",
+  "host": true,
+  "setup": true,
+  "ok": null
+ },
+ {
+  "call": "uninstall",
+  "host": true,
+  "stop_services": true,
+  "error": {
+   "kind": "fail",
+   "message": "Stopping and disabling rokan-contract-@RUN@-b.service failed: refused by the contract case"
+  },
+  "logs": [
+   "Stopped and disabled rokan-contract-@RUN@-a.service."
+  ]
+ },
+ {
+  "call": "actions.run",
+  "host": true,
+  "ok": null,
+  "logs": [
+   "disable --now rokan-contract-@RUN@-a.service\ndisable --now rokan-contract-@RUN@-b.service\n"
+  ]
+ }
+]

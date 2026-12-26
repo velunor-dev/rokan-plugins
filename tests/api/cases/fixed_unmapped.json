@@ -1,0 +1,16 @@
+[
+ {
+  "call": "services",
+  "not_on": [
+   "pacman"
+  ],
+  "ok": []
+ },
+ {
+  "call": "logs",
+  "not_on": [
+   "pacman"
+  ],
+  "ok": []
+ }
+]

@@ -1,0 +1,10 @@
+[
+ {
+  "call": "install",
+  "ok": null,
+  "logs": [
+   "TypeError: 'version' is read-only",
+   "1.0.0 true"
+  ]
+ }
+]

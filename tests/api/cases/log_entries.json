@@ -1,0 +1,10 @@
+[
+ {
+  "call": "actions.run",
+  "ok": null,
+  "logs": [
+   "first\nsecond",
+   "3"
+  ]
+ }
+]

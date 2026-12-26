@@ -1,0 +1,89 @@
+api = 1
+id = "redis"
+version = "1.0.2"
+name = { en = "Redis", zh-Hans = "Redis" }
+summary = { en = "In-memory key-value store", zh-Hans = "内存键值数据库" }
+author = "Rokan"
+agent = "0.1.0"
+permissions = ["system-files"]
+
+# Fedora, RHEL 10 and Arch ship Valkey, the Redis fork, in place of Redis.
+[packages]
+apt = ["redis-server"]
+dnf = ["valkey"]
+pacman = ["valkey"]
+
+[[services]]
+unit = { apt = "redis-server.service", dnf = "valkey.service", pacman = "valkey.service" }
+
+[[ports]]
+port = 6379
+protocol = "tcp"
+label = { en = "Redis", zh-Hans = "Redis" }
+current = "settings.port"
+
+# The logfile the config names, or the service's journal when it logs to stdout.
+[[logs]]
+from = "logs"
+
+[[queries]]
+id = "status"
+kind = "status"
+label = { en = "Status", zh-Hans = "状态" }
+columns = [
+  { id = "version", label = { en = "Version", zh-Hans = "版本" } },
+  { id = "memory", label = { en = "Memory used", zh-Hans = "内存占用" }, kind = "bytes" },
+  { id = "clients", label = { en = "Connected clients", zh-Hans = "客户端连接" }, kind = "number" },
+  { id = "address", label = { en = "Configured addresses", zh-Hans = "配置的地址" } },
+]
+
+# Read from the running server (CONFIG GET); the memory limit in the largest unit that holds it exactly.
+[[queries]]
+id = "settings"
+kind = "status"
+label = { en = "Settings", zh-Hans = "设置" }
+columns = [
+  { id = "bind", label = { en = "Bind addresses", zh-Hans = "监听地址" } },
+  { id = "port", label = { en = "Port", zh-Hans = "端口" }, kind = "number" },
+  { id = "max_memory", label = { en = "Max memory", zh-Hans = "内存上限" }, ui = { format = "memory_limit" } },
+  { id = "max_memory_policy", label = { en = "Eviction policy", zh-Hans = "淘汰策略" } },
+  { id = "password_required", label = { en = "Password required", zh-Hans = "需要密码" }, kind = "bool" },
+]
+
+[[queries]]
+id = "logs"
+label = { en = "Log", zh-Hans = "日志" }
+columns = [{ id = "source", label = { en = "Source", zh-Hans = "来源" }, chars = "A-Za-z0-9:_.@/+-", max = 256 }]
+
+[[actions]]
+id = "memory"
+on = "settings"
+label = { en = "Memory limit", zh-Hans = "内存上限" }
+danger = true
+confirm = { en = "A limit below the memory Redis uses makes it evict keys at once (unless the policy rejects writes); evicted keys cannot be brought back.", zh-Hans = "上限低于 Redis 已用内存时，会立即淘汰键（策略为拒绝写入时除外），被淘汰的键无法恢复。" }
+fields = [
+  { id = "max_memory", kind = "text", chars = "0-9a-zA-Z", min = 1, max = 20, default = "0", label = { en = "Max memory (0 = no limit; bytes, or such as 256mb or 2gb)", zh-Hans = "内存上限（0 为不限；字节数，或如 256mb、2gb）" } },
+  { id = "max_memory_policy", kind = "choice", default = "noeviction", label = { en = "Eviction policy", zh-Hans = "淘汰策略" }, options = [
+    { value = "noeviction", label = { en = "Reject writes when full", zh-Hans = "满时拒绝写入" } },
+    { value = "allkeys-lru", label = { en = "Evict least recently used keys", zh-Hans = "淘汰最久未用的键" } },
+    { value = "allkeys-lfu", label = { en = "Evict least frequently used keys", zh-Hans = "淘汰最少使用的键" } },
+    { value = "allkeys-random", label = { en = "Evict random keys", zh-Hans = "随机淘汰键" } },
+    { value = "volatile-lru", label = { en = "Evict least recently used keys with expiry", zh-Hans = "淘汰最久未用的过期键" } },
+    { value = "volatile-lfu", label = { en = "Evict least frequently used keys with expiry", zh-Hans = "淘汰最少使用的过期键" } },
+    { value = "volatile-random", label = { en = "Evict random keys with expiry", zh-Hans = "随机淘汰过期键" } },
+    { value = "volatile-ttl", label = { en = "Evict keys closest to expiry", zh-Hans = "淘汰最快过期的键" } },
+  ] },
+]
+
+[[actions]]
+id = "access"
+on = "settings"
+label = { en = "Access", zh-Hans = "访问设置" }
+danger = true
+confirm = { en = "Open connections stay; from their next connection on, clients must use the new address and password.", zh-Hans = "已建立的连接不受影响；客户端下次连接起必须使用新的地址和密码。" }
+fields = [
+  { id = "bind", kind = "text", chars = "0-9a-fA-F.:* -", min = 1, max = 128, default = "127.0.0.1 -::1", label = { en = "Bind addresses (separated by spaces)", zh-Hans = "监听地址（以空格分隔）" } },
+  { id = "port", kind = "number", min = 1, max = 65535, default = 6379, label = { en = "Port", zh-Hans = "端口" } },
+  { id = "password_required", kind = "bool", label = { en = "Require a password", zh-Hans = "需要密码" } },
+  { id = "password", kind = "secret", min = 8, max = 128, optional = true, label = { en = "New password (empty keeps the current one)", zh-Hans = "新密码（留空则不变）" }, ui = { visible = "password_used" } },
+]

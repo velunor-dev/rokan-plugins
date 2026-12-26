@@ -1,0 +1,18 @@
+# A plugin for pacman hosts only: its fixed entries have no value for any other package manager, so elsewhere (where
+# the tool can still be run on it) they are left out of the services and logs lists.
+api = 1
+id = "contract"
+version = "1.0.0"
+name = { en = "Contract" }
+summary = { en = "server.js contract cases" }
+author = "Rokan"
+agent = "0.1.0"
+
+[packages]
+pacman = ["pacman-only"]
+
+[[services]]
+unit = { pacman = "pacman-only.service" }
+
+[[logs]]
+file = { pacman = "/var/log/pacman-only.log" }

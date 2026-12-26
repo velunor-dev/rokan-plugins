@@ -1,0 +1,21 @@
+# Three managed services named for this run, so that nothing on the machine shares their names.
+api = 1
+id = "contract"
+version = "1.0.0"
+name = { en = "Contract" }
+summary = { en = "server.js contract cases" }
+author = "Rokan"
+agent = "0.1.0"
+
+[[services]]
+unit = "rokan-contract-@RUN@-a.service"
+
+[[services]]
+unit = "rokan-contract-@RUN@-b.service"
+
+[[services]]
+unit = "rokan-contract-@RUN@-c.service"
+
+[[actions]]
+id = "run"
+label = { en = "Run" }

@@ -1,0 +1,37 @@
+[
+ {
+  "text": "NAME=\"Fedora Linux\"\nID=fedora\nVERSION_ID='40'\n",
+  "ID": "fedora",
+  "VERSION_ID": "40"
+ },
+ {
+  "text": "ID=debian\nVERSION_ID=\"12\"\n",
+  "ID": "debian",
+  "VERSION_ID": "12"
+ },
+ {
+  "text": "ID=arch\nBUILD_ID=rolling\n",
+  "ID": "arch",
+  "VERSION_ID": null
+ },
+ {
+  "text": "ID=debian\nVERSION_ID=11\nVERSION_ID='12'\n",
+  "ID": "debian",
+  "VERSION_ID": "12"
+ },
+ {
+  "text": "ID=\"\"\nVERSION_ID=''\n",
+  "ID": null,
+  "VERSION_ID": null
+ },
+ {
+  "text": "ID=\"a \\\"b\\\" \\\\ \\$c \\`d\\`\"\nVERSION_ID=9.5\n",
+  "ID": "a \"b\" \\ $c `d`",
+  "VERSION_ID": "9.5"
+ },
+ {
+  "text": "# ID=comment\n  ID=rocky  \nVERSION_ID=\"9.4\"\n",
+  "ID": "rocky",
+  "VERSION_ID": "9.4"
+ }
+]

@@ -1,0 +1,7 @@
+[
+  { "call": "actions.run", "error": { "kind": "script",
+    "message": "server.js:3: rokan.exec: cannot run \"no-such-program-anywhere\": No such file or directory (os error 2)" } },
+  { "call": "actions.form", "args": { "name": "a", "count": 1, "flag": false, "mode": "x", "secret": "" }, "within": 3,
+    "error": { "kind": "script", "message": "server.js:6: rokan.exec: \"sleep\" did not finish within 0.3 s" } },
+  { "call": "actions.remove", "args": { "row": "a" }, "error": { "kind": "script", "message": "server.js:9: rokan.exec: bad option \"stdin_text\"" } }
+]

@@ -1,0 +1,11 @@
+[
+ {
+  "call": "actions.run",
+  "ok": null,
+  "logs": [
+   "nobody nogroup",
+   "-rw------- 1 nobody nogroup"
+  ],
+  "host": true
+ }
+]

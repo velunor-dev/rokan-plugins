@@ -1,0 +1,14 @@
+[
+ {
+  "call": "actions.run",
+  "ok": null,
+  "logs": [
+   "code=0 stdout=a b|$HOME|'q'|*|7| stderr=",
+   "code=0 stdout=\"from stdin\\u0000with nul\" stderr=",
+   "code=3 stdout=out\n stderr=err\n",
+   "code=137 stdout= stderr=",
+   "code=0 stdout=absolute\n stderr=",
+   "code=0 stdout=�\n stderr="
+  ]
+ }
+]

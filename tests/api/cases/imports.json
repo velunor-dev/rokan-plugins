@@ -1,0 +1,10 @@
+[
+ {
+  "call": "actions.run",
+  "ok": null,
+  "logs": [
+   "helper 1 sub.mod after helper",
+   "Error: cannot import \"./helper.js\": only server.js imports, and only with static import statements"
+  ]
+ }
+]

@@ -1,0 +1,9 @@
+[
+ {
+  "call": "actions.run",
+  "ok": null,
+  "logs": [
+   "abc\nde[31mf"
+  ]
+ }
+]

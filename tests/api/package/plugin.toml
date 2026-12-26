@@ -1,0 +1,76 @@
+# The manifest every contract case runs against; each case supplies its own server.js.
+api = 1
+id = "contract"
+version = "1.0.0"
+name = { en = "Contract" }
+summary = { en = "server.js contract cases" }
+author = "Rokan"
+agent = "0.1.0"
+
+[[services]]
+unit = "contract.service"
+
+[[services]]
+from = "units"
+
+[[logs]]
+unit = "contract.service"
+
+[[logs]]
+file = "/var/log/rokan-contract-@RUN@/fixed.log"
+
+[[logs]]
+from = "sources"
+
+[[queries]]
+id = "items"
+label = { en = "Items" }
+columns = [
+  { id = "id", label = { en = "Id" }, chars = "a-z0-9_", max = 8 },
+  { id = "size", label = { en = "Size" }, kind = "bytes" },
+  { id = "on", label = { en = "On" }, kind = "bool" },
+  { id = "note", label = { en = "Note" } },
+]
+
+[[queries]]
+id = "facts"
+kind = "status"
+label = { en = "Facts" }
+columns = [
+  { id = "a", label = { en = "A" } },
+  { id = "n", label = { en = "N" }, kind = "number" },
+]
+
+[[actions]]
+id = "run"
+label = { en = "Run" }
+
+[[actions]]
+id = "form"
+label = { en = "Form" }
+fields = [
+  { id = "name", kind = "text", chars = "a-z", min = 1, max = 8, label = { en = "Name" } },
+  { id = "count", kind = "number", min = 1, max = 10, label = { en = "Count" } },
+  { id = "flag", kind = "bool", label = { en = "Flag" } },
+  { id = "mode", kind = "choice", label = { en = "Mode" }, options = [
+    { value = "x", label = { en = "X" } },
+    { value = "y", label = { en = "Y" } },
+  ] },
+  { id = "secret", kind = "secret", min = 4, max = 8, optional = true, label = { en = "Secret" } },
+]
+
+[[actions]]
+id = "remove"
+on = "items"
+row = true
+label = { en = "Remove" }
+
+[[queries]]
+id = "units"
+label = { en = "Units" }
+columns = [{ id = "name", label = { en = "Name" }, chars = "A-Za-z0-9:_.@/+-", max = 64 }]
+
+[[queries]]
+id = "sources"
+label = { en = "Log sources" }
+columns = [{ id = "name", label = { en = "Name" }, chars = "A-Za-z0-9:_.@/+-", max = 64 }]

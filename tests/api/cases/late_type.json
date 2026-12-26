@@ -1,0 +1,9 @@
+[
+ {
+  "call": "queries.items",
+  "error": {
+   "kind": "script",
+   "message": "row 1001: column \"size\" must hold a Bytes value"
+  }
+ }
+]

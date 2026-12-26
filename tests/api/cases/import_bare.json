@@ -1,0 +1,4 @@
+[
+  { "call": "install", "error": { "kind": "script",
+    "message": "cannot import \"fs\": imports are relative paths to .js files inside the package" } }
+]

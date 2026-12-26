@@ -1,0 +1,200 @@
+[
+ {
+  "call": "services",
+  "ok": [
+   {
+    "unit": "contract.service",
+    "managed": true,
+    "available": true
+   },
+   {
+    "unit": "a.service",
+    "managed": false,
+    "available": true
+   },
+   {
+    "unit": "x@17-main.service",
+    "managed": false,
+    "available": true
+   },
+   {
+    "unit": "-x.service",
+    "managed": false,
+    "available": false
+   },
+   {
+    "unit": "Bad",
+    "managed": false,
+    "available": false
+   }
+  ]
+ },
+ {
+  "call": "logs",
+  "ok": [
+   {
+    "source": "contract.service",
+    "available": true
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/fixed.log",
+    "available": false
+   },
+   {
+    "source": "b.service",
+    "available": true
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/real.log",
+    "available": false
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/inside-link.log",
+    "available": false
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/outside-link.log",
+    "available": false
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/dir.log",
+    "available": false
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/missing.log",
+    "available": false
+   },
+   {
+    "source": "/etc/hosts",
+    "available": false
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/../rokan-contract-@RUN@/real.log",
+    "available": false
+   },
+   {
+    "source": "rel.log",
+    "available": false
+   }
+  ]
+ },
+ {
+  "call": "services",
+  "args": {},
+  "error": {
+   "kind": "args",
+   "message": "services takes no arguments"
+  }
+ },
+ {
+  "call": "prepare",
+  "ok": null,
+  "host": true,
+  "setup": true
+ },
+ {
+  "call": "logs",
+  "ok": [
+   {
+    "source": "contract.service",
+    "available": true
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/fixed.log",
+    "available": true
+   },
+   {
+    "source": "b.service",
+    "available": true
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/real.log",
+    "available": true
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/inside-link.log",
+    "available": true
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/outside-link.log",
+    "available": false
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/dir.log",
+    "available": false
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/missing.log",
+    "available": false
+   },
+   {
+    "source": "/etc/hosts",
+    "available": false
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/../rokan-contract-@RUN@/real.log",
+    "available": false
+   },
+   {
+    "source": "rel.log",
+    "available": false
+   }
+  ],
+  "host": true
+ },
+ {
+  "call": "uninstall",
+  "ok": null,
+  "host": true
+ },
+ {
+  "call": "logs",
+  "ok": [
+   {
+    "source": "contract.service",
+    "available": true
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/fixed.log",
+    "available": false
+   },
+   {
+    "source": "b.service",
+    "available": true
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/real.log",
+    "available": false
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/inside-link.log",
+    "available": false
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/outside-link.log",
+    "available": false
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/dir.log",
+    "available": false
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/missing.log",
+    "available": false
+   },
+   {
+    "source": "/etc/hosts",
+    "available": false
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/../rokan-contract-@RUN@/real.log",
+    "available": false
+   },
+   {
+    "source": "rel.log",
+    "available": false
+   }
+  ],
+  "host": true
+ }
+]

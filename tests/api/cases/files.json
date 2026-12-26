@@ -1,0 +1,16 @@
+[
+  { "call": "actions.run", "ok": null, "logs": [
+    "null", "same text", "new file -rw-r--r--", "replaced keeps -rw------- replaced", "mode option -rw-r-----",
+    "temporary files left: 0"
+  ] },
+  { "call": "actions.form", "args": { "name": "a", "count": 1, "flag": false, "mode": "x", "secret": "" },
+    "error": { "kind": "script", "message": "server.js:18: rokan.write: mode \"rw\" is not an octal mode such as \"0640\"" } },
+  { "call": "actions.form", "args": { "name": "b", "count": 1, "flag": false, "mode": "x", "secret": "" },
+    "error": { "kind": "script", "message": "server.js:19: rokan.write: no-such-dir/x.txt: No such file or directory (os error 2)" } },
+  { "call": "actions.form", "args": { "name": "c", "count": 1, "flag": false, "mode": "x", "secret": "" },
+    "error": { "kind": "script", "message": "server.js:20: rokan.write: bad option \"colour\"" } },
+  { "call": "actions.form", "args": { "name": "d", "count": 1, "flag": false, "mode": "x", "secret": "" },
+    "error": { "kind": "script", "message": "server.js:23: rokan.write: dir: exists and is not a regular file" } },
+  { "call": "actions.form", "args": { "name": "e", "count": 1, "flag": false, "mode": "x", "secret": "" },
+    "error": { "kind": "script", "message": "server.js:21: rokan.write: mode \"+644\" is not an octal mode such as \"0640\"" } }
+]

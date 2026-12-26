@@ -1,0 +1,41 @@
+[
+ {
+  "call": "services",
+  "ok": [
+   {
+    "unit": "contract.service",
+    "managed": true,
+    "available": true
+   },
+   {
+    "from": "units",
+    "error": "no units here"
+   }
+  ]
+ },
+ {
+  "call": "logs",
+  "ok": [
+   {
+    "source": "contract.service",
+    "available": true
+   },
+   {
+    "source": "/var/log/rokan-contract-@RUN@/fixed.log",
+    "available": false
+   },
+   {
+    "source": null,
+    "available": false
+   },
+   {
+    "source": null,
+    "available": false
+   },
+   {
+    "source": "c.service",
+    "available": true
+   }
+  ]
+ }
+]

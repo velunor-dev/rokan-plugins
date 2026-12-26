@@ -1,0 +1,4 @@
+[
+  { "call": "actions.run", "ok": null, "logs": [ "started\n" ], "within": 5 },
+  { "call": "actions.remove", "args": { "row": "x" }, "ok": null, "logs": [ "gone\n" ] }
+]

@@ -1,0 +1,10 @@
+[
+ {
+  "call": "actions.run",
+  "error": {
+   "kind": "script",
+   "message": "server.js:4: InternalError: out of memory"
+  },
+  "within": 20
+ }
+]

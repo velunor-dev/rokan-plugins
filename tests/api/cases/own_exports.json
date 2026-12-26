@@ -1,0 +1,30 @@
+[
+ {
+  "call": "queries.constructor",
+  "error": {
+   "kind": "script",
+   "message": "server.js does not export queries.constructor"
+  }
+ },
+ {
+  "call": "actions.constructor",
+  "error": {
+   "kind": "script",
+   "message": "server.js does not export actions.constructor"
+  }
+ },
+ {
+  "call": "actions.inherited",
+  "error": {
+   "kind": "script",
+   "message": "server.js does not export actions.inherited"
+  }
+ },
+ {
+  "call": "actions.own",
+  "ok": null,
+  "logs": [
+   "own ran"
+  ]
+ }
+]

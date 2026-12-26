@@ -1,0 +1,50 @@
+[
+ {
+  "call": "queries.units",
+  "ok": {
+   "rows": [
+    {
+     "name": "a.service"
+    },
+    {
+     "name": "Bad"
+    },
+    {
+     "name": "x@17-main.service"
+    },
+    {
+     "name": "/var/log/a.log"
+    }
+   ],
+   "truncated": false,
+   "invalid": [
+    1,
+    3
+   ]
+  }
+ },
+ {
+  "call": "queries.sources",
+  "ok": {
+   "rows": [
+    {
+     "name": "/var/log/postgresql/p-17.log"
+    },
+    {
+     "name": "a.service"
+    },
+    {
+     "name": "rel.log"
+    },
+    {
+     "name": "/var/../x"
+    }
+   ],
+   "truncated": false,
+   "invalid": [
+    2,
+    3
+   ]
+  }
+ }
+]

@@ -1,0 +1,9 @@
+[
+  { "call": "actions.run", "ok": null, "logs": [
+    "DEBIAN_FRONTEND=noninteractive HOME=<data_dir> LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "cwd=<data_dir>",
+    "data_dir=drwx------",
+    "umask=0022",
+    "tty=no"
+  ] }
+]

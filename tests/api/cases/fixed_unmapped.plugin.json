@@ -1,0 +1,1 @@
+{"agent":"0.1.0","api":1,"author":"Rokan","id":"contract","logs":[{"file":{"pacman":"/var/log/pacman-only.log"}}],"name":{"en":"Contract"},"packages":{"pacman":["pacman-only"]},"services":[{"unit":{"pacman":"pacman-only.service"}}],"summary":{"en":"server.js contract cases"},"version":"1.0.0"}

@@ -1,0 +1,11 @@
+[
+  { "call": "actions.run", "ok": null, "logs": [
+    "eval=undefined Function=function require=undefined process=undefined console=undefined print=undefined std=undefined os=undefined performance=undefined fetch=undefined setTimeout=undefined queueMicrotask=undefined Deno=undefined Bun=undefined JSON=object Date=function RegExp=function Map=function Promise=function Proxy=function rokan=object",
+    "TypeError: code cannot be generated from strings",
+    "TypeError: code cannot be generated from strings",
+    "TypeError: code cannot be generated from strings",
+    "ok true",
+    "TypeError: 'exec' is read-only",
+    "ok 4"
+  ] }
+]

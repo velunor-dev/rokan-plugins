@@ -1,0 +1,268 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rokan.dev/schema/plugin.schema.json",
+  "title": "Rokan plugin manifest",
+  "description": "plugin.toml as authors write it, and plugin.json as packages carry it. Editor help only: rokan-plugin check is the authority, and some rules (character sets of defaults, cross references, package manager coverage) are only checked there. See docs/manifest.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["api", "id", "version", "name", "summary", "author", "agent"],
+  "properties": {
+    "api": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$" },
+    "version": { "$ref": "#/$defs/version" },
+    "name": { "$ref": "#/$defs/text64" },
+    "summary": { "$ref": "#/$defs/text200" },
+    "author": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "agent": { "$ref": "#/$defs/version" },
+    "requires": { "type": "array", "uniqueItems": true, "items": { "enum": ["docker"] } },
+    "permissions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "enum": ["network", "docker", "system-files", "users", "scheduled"] }
+    },
+    "packages": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "apt": { "$ref": "#/$defs/packageList" },
+        "dnf": { "$ref": "#/$defs/packageList" },
+        "pacman": { "$ref": "#/$defs/packageList" }
+      }
+    },
+    "services": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/serviceEntry" } },
+    "logs": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/logEntry" } },
+    "ports": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["port", "protocol", "label"],
+        "properties": {
+          "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+          "protocol": { "enum": ["tcp", "udp"] },
+          "label": { "$ref": "#/$defs/text64" },
+          "current": {
+            "description": "<status query>.<column> whose value the page shows as the port in use.",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,31}\\.[a-z][a-z0-9_]{0,31}$"
+          }
+        }
+      }
+    },
+    "queries": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "columns"],
+        "properties": {
+          "id": { "$ref": "#/$defs/ident" },
+          "label": { "$ref": "#/$defs/text64" },
+          "kind": { "enum": ["table", "status"], "default": "table" },
+          "columns": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "label"],
+              "properties": {
+                "id": { "$ref": "#/$defs/ident" },
+                "label": { "$ref": "#/$defs/text64" },
+                "kind": { "enum": ["text", "number", "bytes", "bool"], "default": "text" },
+                "chars": { "$ref": "#/$defs/chars" },
+                "max": { "type": "integer", "minimum": 1, "maximum": 1024 },
+                "ui": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": { "format": { "$ref": "#/$defs/uiName" } }
+                }
+              }
+            }
+          }
+        },
+        "if": { "required": ["kind"], "properties": { "kind": { "const": "status" } } },
+        "else": { "properties": { "columns": { "maxItems": 8 } } }
+      }
+    },
+    "actions": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label"],
+        "properties": {
+          "id": { "$ref": "#/$defs/ident" },
+          "label": { "$ref": "#/$defs/text64" },
+          "on": { "$ref": "#/$defs/ident" },
+          "row": { "type": "boolean", "default": false },
+          "danger": { "type": "boolean", "default": false },
+          "confirm": { "$ref": "#/$defs/text200" },
+          "long": { "type": "boolean", "default": false },
+          "fields": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/field" } }
+        },
+        "if": { "required": ["confirm"] },
+        "then": { "required": ["danger"], "properties": { "danger": { "const": true } } }
+      }
+    }
+  },
+  "$defs": {
+    "version": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})$" },
+    "ident": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
+    "uiName": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$" },
+    "chars": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[ -~]+$" },
+    "text64": {
+      "type": "object",
+      "required": ["en"],
+      "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9-]{1,15}$" },
+      "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 64 }
+    },
+    "text200": {
+      "type": "object",
+      "required": ["en"],
+      "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9-]{1,15}$" },
+      "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 200 }
+    },
+    "packageList": {
+      "type": "array",
+      "maxItems": 32,
+      "items": { "type": "string", "pattern": "^[A-Za-z0-9]([A-Za-z0-9+._-]{0,126}[A-Za-z0-9+._])?$" }
+    },
+    "unit": { "type": "string", "maxLength": 256, "pattern": "^[A-Za-z0-9:_.@][A-Za-z0-9:_.@-]*\\.service$" },
+    "file": { "type": "string", "maxLength": 256, "pattern": "^(/(?!\\.\\.?(/|$))[A-Za-z0-9._@:+-]+)+$" },
+    "units": {
+      "oneOf": [
+        { "$ref": "#/$defs/unit" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "apt": { "$ref": "#/$defs/unit" },
+            "dnf": { "$ref": "#/$defs/unit" },
+            "pacman": { "$ref": "#/$defs/unit" }
+          }
+        }
+      ]
+    },
+    "files": {
+      "oneOf": [
+        { "$ref": "#/$defs/file" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "apt": { "$ref": "#/$defs/file" },
+            "dnf": { "$ref": "#/$defs/file" },
+            "pacman": { "$ref": "#/$defs/file" }
+          }
+        }
+      ]
+    },
+    "serviceEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "unit": { "$ref": "#/$defs/units" }, "from": { "$ref": "#/$defs/ident" } },
+      "oneOf": [{ "required": ["unit"] }, { "required": ["from"] }]
+    },
+    "logEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "unit": { "$ref": "#/$defs/units" },
+        "file": { "$ref": "#/$defs/files" },
+        "from": { "$ref": "#/$defs/ident" }
+      },
+      "oneOf": [{ "required": ["unit"] }, { "required": ["file"] }, { "required": ["from"] }]
+    },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "kind"],
+      "properties": {
+        "id": { "$ref": "#/$defs/ident", "not": { "const": "row" } },
+        "label": { "$ref": "#/$defs/text64" },
+        "kind": { "enum": ["text", "secret", "number", "bool", "choice"] },
+        "chars": { "$ref": "#/$defs/chars" },
+        "min": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+        "max": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+        "optional": { "type": "boolean", "default": false },
+        "default": { "type": ["string", "integer", "boolean"] },
+        "options_from": { "$ref": "#/$defs/ident" },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["value", "label"],
+            "properties": {
+              "value": { "type": "string", "pattern": "^[a-z0-9_.-]{1,64}$" },
+              "label": { "$ref": "#/$defs/text64" }
+            }
+          }
+        },
+        "ui": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "visible": { "$ref": "#/$defs/uiName" },
+            "enabled": { "$ref": "#/$defs/uiName" },
+            "check": { "$ref": "#/$defs/uiName" },
+            "default": { "$ref": "#/$defs/uiName" }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "text" } } },
+          "then": { "required": ["chars", "max"], "properties": { "options": false, "options_from": false } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "secret" } } },
+          "then": {
+            "required": ["max"],
+            "properties": { "chars": false, "options": false, "options_from": false, "default": false }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "number" } } },
+          "then": {
+            "required": ["min", "max"],
+            "properties": {
+              "chars": false, "options": false, "options_from": false, "optional": false, "default": { "type": "integer" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "bool" } } },
+          "then": {
+            "properties": {
+              "chars": false, "min": false, "max": false, "options": false, "options_from": false, "optional": false,
+              "default": { "type": "boolean" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "choice" } } },
+          "then": {
+            "properties": { "optional": false, "default": { "type": "string" } },
+            "oneOf": [
+              {
+                "required": ["options"],
+                "properties": { "chars": false, "min": false, "max": false, "options_from": false }
+              },
+              { "required": ["options_from", "chars", "max"], "properties": { "options": false } }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

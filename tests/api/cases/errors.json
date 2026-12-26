@@ -1,0 +1,11 @@
+[
+  { "call": "actions.run", "logs": [ "before" ],
+    "error": { "kind": "fail", "message": "Nothing to do: the thing is missing." } },
+  { "call": "actions.remove", "args": { "row": "x" },
+    "logs": [ "caught fail: RokanFail caught",
+              "rokan.exec: cannot run \"no-such-program-anywhere\": No such file or directory (os error 2)" ],
+    "error": { "kind": "script", "message": "server.js:17: boom" } },
+  { "call": "queries.facts", "error": { "kind": "script", "message": "server.js:24: TypeError: cannot read property 'field' of undefined" } },
+  { "call": "queries.items", "error": { "kind": "script", "message": "server.js does not export queries.items" } },
+  { "call": "install", "error": { "kind": "script", "message": "a plain string" } }
+]

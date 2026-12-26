@@ -1,0 +1,11 @@
+[
+ {
+  "call": "actions.run",
+  "ok": null,
+  "logs": [
+   "ok é\n",
+   "Error: rokan.read: bad.txt: not valid UTF-8 (invalid byte at offset 2)",
+   "a � b\n"
+  ]
+ }
+]

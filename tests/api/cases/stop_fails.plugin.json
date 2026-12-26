@@ -1,0 +1,1 @@
+{"actions":[{"id":"run","label":{"en":"Run"}}],"agent":"0.1.0","api":1,"author":"Rokan","id":"contract","name":{"en":"Contract"},"services":[{"unit":"rokan-contract-@RUN@-a.service"},{"unit":"rokan-contract-@RUN@-b.service"},{"unit":"rokan-contract-@RUN@-c.service"}],"summary":{"en":"server.js contract cases"},"version":"1.0.0"}

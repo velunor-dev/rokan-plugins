@@ -1,0 +1,25 @@
+# Functions named like properties every object inherits.
+api = 1
+id = "contract"
+version = "1.0.0"
+name = { en = "Contract" }
+summary = { en = "server.js contract cases" }
+author = "Rokan"
+agent = "0.1.0"
+
+[[queries]]
+id = "constructor"
+label = { en = "Constructor" }
+columns = [{ id = "name", label = { en = "Name" }, chars = "a-z", max = 8 }]
+
+[[actions]]
+id = "constructor"
+label = { en = "Constructor" }
+
+[[actions]]
+id = "inherited"
+label = { en = "Inherited" }
+
+[[actions]]
+id = "own"
+label = { en = "Own" }
