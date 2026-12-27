@@ -55,9 +55,16 @@ fn run(package: &Path, data: &Path, call: &Value) -> (Value, Vec<String>) {
         let old_version = call["old_version"].as_str().map(str::to_owned);
         let stop_services = call["stop_services"] == true;
         call::check_options(&function, old_version.as_deref(), stop_services).map_err(args)?;
-        let ctx = Ctx::new(&manifest, package.to_path_buf(), data.to_path_buf(), old_version);
+        let source_version = call["source_version"].as_str().map(str::to_owned);
+        let ctx = Ctx::new(
+            &manifest,
+            package.to_path_buf(),
+            data.to_path_buf(),
+            old_version,
+            source_version,
+        );
         if stop_services {
-            call::stop_services(&manifest, ctx.package_manager.as_deref(), &mut |line| logs.push(line))?;
+            call::stop_services(&manifest, &ctx, &mut |line| logs.push(line))?;
         }
         let request = Request {
             dir: package.to_path_buf(),

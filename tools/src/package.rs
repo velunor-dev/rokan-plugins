@@ -4,9 +4,13 @@
 //! Every file is opened while collecting, so `check` reports an unreadable one as `pack` would. The archive may not be written
 //! anywhere inside the plugin directory, where a later `pack` would collect it; it is written to a dot-named temporary
 //! file next to the target and renamed into place, and only a temporary file this call created is ever removed.
+//! `index` lists every `.tar.gz` of a directory, by id and version, for the online catalog (docs/package.md); each
+//! must have the name `pack` gives it, so none can be listed twice. Signing and uploading are not its job.
 
 use rokan_plugin_core::manifest;
 use rokan_plugin_core::package::{self, Entry, MAX_BYTES, MAX_FILES};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
@@ -134,4 +138,29 @@ pub fn pack(dir: &Path, out: &Path, id: &str, version: &str) -> Result<PathBuf, 
             Err(e)
         }
     }
+}
+
+pub fn index(dir: &Path, serial: u64) -> Result<Vec<u8>, String> {
+    let mut packages = Vec::new();
+    for entry in fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
+        let path = entry.map_err(|e| format!("{}: {e}", dir.display()))?.path();
+        let file = path.file_name().unwrap_or_default().to_string_lossy();
+        if !file.ends_with(".tar.gz") {
+            continue;
+        }
+        let data = fs::read(&path).map_err(|e| format!("{file}: {e}"))?;
+        let m = package::read(&data).map_err(|e| format!("{file}: {e}"))?.manifest;
+        let name = archive_name(&m.id, &m.version);
+        if file != name {
+            return Err(format!("{file}: holds {} {}, which belongs in {name}", m.id, m.version));
+        }
+        let version: Vec<u32> = m.version.split('.').flat_map(str::parse).collect();
+        let sha256: String = Sha256::digest(&data).iter().map(|b| format!("{b:02x}")).collect();
+        let listed =
+            json!({ "agent": m.agent, "id": m.id, "sha256": sha256, "size": data.len(), "version": m.version });
+        packages.push((m.id, version, listed));
+    }
+    packages.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+    let packages: Value = packages.into_iter().map(|(_, _, listed)| listed).collect();
+    Ok(format!("{{\"serial\":{serial},\"packages\":{packages}}}").into_bytes())
 }

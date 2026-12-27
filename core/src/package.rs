@@ -10,12 +10,16 @@
 //! byte for byte the ones `write` makes for their name, mode, size and type (so no base-256 numbers, no pax or ustar
 //! prefix, no other entry types, owners or times), a file header after a long name naming the path's first 100 bytes,
 //! `plugin.json` mode 0644, zero padding, files in path order, and exactly two zero blocks at the end. `plugin.json`
-//! is parsed, not compared with its canonical form.
+//! is parsed, not compared with its canonical form. `check_contents` then holds the files against the manifest,
+//! for `read` and for the developer tool: the files it names are there and of their kind (a source's key is one or more
+//! armored PGP public key blocks and nothing around them, a theme a JSON object), a plugin for this computer has no
+//! scripts, and a plugin does something.
 //! Memory stays bounded whatever the input holds: the archive is at most `MAX_ARCHIVE` bytes, it inflates to at most
 //! `MAX_TAR`, a long name over the path limit is refused before it is copied, and every error is cut to `MAX_ERROR`
 //! bytes with control characters replaced, in one place, whatever produced it (manifest errors included).
 
 use crate::manifest::Manifest;
+use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 
 pub const MAX_FILES: usize = 512;
@@ -86,6 +90,42 @@ pub fn clashes<'a>(paths: impl IntoIterator<Item = &'a str>) -> Vec<String> {
         }
     }
     errors
+}
+
+pub fn check_contents(m: &Manifest, file: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<String> {
+    let mut errors = Vec::new();
+    let keys = (m.sources.iter().enumerate()).map(|(i, s)| (&s.key, format!("sources[{i}].key"), true));
+    let themes = m.themes.iter().map(|t| (t, "themes".into(), false));
+    for (path, by, key) in keys.chain(themes) {
+        match file(path) {
+            None => errors.push(format!("{path}: named by {by} but not in the package")),
+            Some(data) if key && !public_key(&data) => {
+                errors.push(format!("{path}: not an ASCII-armored PGP public key"));
+            }
+            Some(data) if !key && serde_json::from_slice::<Map<String, Value>>(&data).is_err() => {
+                errors.push(format!("{path}: not a JSON object"));
+            }
+            Some(_) => {}
+        }
+    }
+    if m.is_local() {
+        for script in ["server.js", "ui.js"].into_iter().filter(|s| file(s).is_some()) {
+            errors.push(format!("{script}: a plugin that runs on this computer has no scripts"));
+        }
+    } else if file("server.js").is_none() && m.host_parts().all(|p| ["requires", "permissions"].contains(&p)) {
+        errors.push(
+            "the plugin does nothing: it has no server.js, and its manifest names nothing to install, show or add"
+                .into(),
+        );
+    }
+    errors
+}
+
+fn public_key(data: &[u8]) -> bool {
+    std::str::from_utf8(data).is_ok_and(|text| {
+        let text = text.trim();
+        text.starts_with("-----BEGIN PGP PUBLIC KEY BLOCK-----") && text.ends_with("-----END PGP PUBLIC KEY BLOCK-----")
+    })
 }
 
 /// The archive of `plugin.json` and `files`, which it writes in byte order of their paths.
@@ -217,6 +257,12 @@ fn unpack(archive: &[u8]) -> Result<Package, String> {
     let errors = manifest.validate();
     if !errors.is_empty() {
         return Err(format!("plugin.json: {}", errors.join("; ")));
+    }
+    let errors = check_contents(&manifest, |path| {
+        files.iter().find(|f| f.path == path).map(|f| f.data.clone())
+    });
+    if !errors.is_empty() {
+        return Err(errors.join("; "));
     }
     Ok(Package {
         manifest,

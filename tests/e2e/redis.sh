@@ -1,4 +1,5 @@
-# Redis plugin scenarios on a Debian systemd container with the stock packages and unit (run through run.sh).
+# Redis plugin scenarios in a systemd container (run through run.sh): Debian with the distribution's packages, Debian or
+# Rocky Linux with a version from the official source. Rocky Linux's own package is Valkey, which these do not cover.
 # The server is kept in memory only (save "", appendonly no), so a restart would lose the key written at the start:
 # its presence and the unchanged run_id prove that no save restarted anything. redis-cli is wrapped to record its
 # arguments (no password may appear there) and the commands it is given (first two words). Switches, each a file:
@@ -10,7 +11,6 @@
 . /e2e/lib.sh
 setup
 CONF=/etc/redis/redis.conf
-UNIT=redis-server.service
 PW='s3crét pw "q"'
 PW2='other-secret'
 port=6379 auth=""
@@ -55,10 +55,14 @@ plain_save() {
 section "install as the agent does: prepare, packages, install, start"
 call prepare
 succeeds "prepare (not exported) is skipped"
-DEBIAN_FRONTEND=noninteractive apt-get install -y -qq redis-server >/dev/null 2>&1
+install_packages
+[ -e "$CONF" ] || { echo "these scenarios need Redis; this package is another server"; exit 2; }
+if [ "$manager" = apt ]; then UNIT=redis-server.service; else UNIT=redis.service; fi
+stat -c %a /etc/redis > /tmp/dir-mode
 call install
 succeeds "install (which changes something on Arch only)"
 systemctl enable --now "$UNIT"
+system_update
 cat > /usr/local/bin/redis-cli <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >> /tmp/cli-argv
@@ -79,7 +83,7 @@ elif [ -e /tmp/timing ]; then
 else
   printf '%s' "$input" | /usr/bin/redis-cli "$@"
 fi
-if [ -e /tmp/norewrite ]; then chown redis:redis /etc/redis; chmod 2770 /etc/redis; fi
+if [ -e /tmp/norewrite ]; then chown redis:redis /etc/redis; chmod "$(cat /tmp/dir-mode)" /etc/redis; fi
 EOF
 chmod 755 /usr/local/bin/redis-cli
 printf 'save ""\n' >> "$CONF"
@@ -90,6 +94,7 @@ run0=$(runid)
 same "key written" kept "$(key)"
 
 section "queries read the running server"
+[ -z "$SOURCE" ] || has "the server runs the chosen version" "redis_version:$SOURCE." "$(rc INFO server)"
 call queries.settings
 expect "settings" '.ok.rows == [{"bind":"127.0.0.1 -::1","port":6379,"max_memory":"0","max_memory_policy":"noeviction","password_required":false}]'
 call queries.status
@@ -97,7 +102,7 @@ expect "status: configured addresses" '(.ok.rows[0].version | test("^[78]\\.")) 
 call queries.logs
 expect "log file from the config" '.ok.rows == [{"source":"/var/log/redis/redis-server.log"}]'
 call services
-expect "the fixed unit is managed" '.ok == [{"unit":"redis-server.service","managed":true,"available":true}]'
+expect "the fixed unit is managed" ".ok == [{\"unit\":\"$UNIT\",\"managed\":true,\"available\":true}]"
 call logs
 expect "the log file is available" '.ok == [{"source":"/var/log/redis/redis-server.log","available":true}]'
 
@@ -139,7 +144,7 @@ call actions.memory "$(memory 1gb allkeys-lru)"
 expect "fails before changing" '.error.message | test("^Redis cannot write /etc/redis/redis.conf \\(ERR Rewriting config file: Permission denied\\), so nothing was changed.$")'
 untouched "unwritable file"
 chown redis:redis /etc/redis
-chmod 2770 /etc/redis
+chmod "$(cat /tmp/dir-mode)" /etc/redis
 
 section "memory limit and policy change at runtime and are saved"
 call actions.memory "$(memory 1gb allkeys-lru)"
@@ -304,7 +309,7 @@ sleep 1
 other=$(cat /tmp/other.pid)
 port=6382
 call queries.settings
-expect "queries refuse it" ".error.message == \"The Redis answering at 127.0.0.1:6381 (process $other) is not the one redis-server.service runs (process $(systemctl show -p MainPID --value "$UNIT")); no settings were taken from it and nothing was changed.\""
+expect "queries refuse it" ".error.message == \"The Redis answering at 127.0.0.1:6381 (process $other) is not the one $UNIT runs (process $(systemctl show -p MainPID --value "$UNIT")); no settings were taken from it and nothing was changed.\""
 call actions.memory "$(memory 2gb allkeys-lru)"
 expect "so does a save" '.error.message | startswith("The Redis answering at 127.0.0.1:6381")'
 same "the other one's limit" 0 "$(/usr/bin/redis-cli -p 6381 CONFIG GET maxmemory | tail -n 1)"
@@ -322,7 +327,7 @@ same "the other one still answers on its port" PONG "$(/usr/bin/redis-cli -p 638
 systemctl stop "$UNIT"
 sed -i 's/^port .*/port 6381/' "$CONF"
 call queries.settings
-expect "managed one stopped: refused" '.error.message == "Redis is not running (redis-server.service is inactive). Start it with the service'"'"'s Start button."'
+expect "managed one stopped: refused" ".error.message == \"Redis is not running ($UNIT is inactive). Start it with the service's Start button.\""
 call actions.memory "$(memory 2gb allkeys-lru)"
 expect "managed one stopped: a save too" '.error.message | startswith("Redis is not running")'
 same "the other one's memory limit" 'maxmemory:0' "$(/usr/bin/redis-cli -p 6381 INFO memory | tr -d '\r' | grep '^maxmemory:')"
@@ -382,9 +387,9 @@ run0=$(runid)
 
 section "a service started with another config file: memory saves there, access is refused"
 cp -p "$CONF" /etc/redis/custom.conf
-mkdir -p /etc/systemd/system/redis-server.service.d
+mkdir -p "/etc/systemd/system/$UNIT.d"
 printf '[Service]\nExecStart=\nExecStart=/usr/bin/redis-server /etc/redis/custom.conf --supervised systemd --daemonize no\n' \
-  > /etc/systemd/system/redis-server.service.d/custom.conf
+  > "/etc/systemd/system/$UNIT.d/custom.conf"
 systemctl daemon-reload
 restart
 conf_before=$(conf)
@@ -395,7 +400,7 @@ same "saved there" "maxmemory 256mb" "$(grep '^maxmemory ' /etc/redis/custom.con
 same "not in the file the plugin reads" "$conf_before" "$(conf)"
 call actions.access "$(access '127.0.0.1' 6383 false '')"
 expect "access refused" '.error.message == "Redis runs with /etc/redis/custom.conf, not /etc/redis/redis.conf, where this page looks for its address and password, so after an access change the page could not find it again. Change access settings by hand."'
-rm -r /etc/systemd/system/redis-server.service.d /etc/redis/custom.conf
+rm -r "/etc/systemd/system/$UNIT.d" /etc/redis/custom.conf
 systemctl daemon-reload
 restart
 rc SET probe kept >/dev/null

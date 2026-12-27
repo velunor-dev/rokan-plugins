@@ -1,6 +1,7 @@
 //! `rokan-plugin check <dir>`, `rokan-plugin pack <dir>`,
-//! `rokan-plugin run [--data <dir>] [--old-version <version>] [--stop-services] <dir> <function> [json-args]` and
-//! `rokan-plugin manifest <dir | file.toml>`. `__js` is the internal engine process that `run` starts.
+//! `rokan-plugin run [--data <dir>] [--old-version <version>] [--source-version <version>] [--stop-services] <dir>
+//! <function> [json-args]`, `rokan-plugin manifest <dir | file.toml>` and `rokan-plugin index <dir> <serial>`.
+//! `__js` is the internal engine process that `run` starts.
 
 use rokan_plugin::{check, package, run};
 use rokan_plugin_core::call;
@@ -11,8 +12,10 @@ use std::process::ExitCode;
 
 const USAGE: &str = "usage: rokan-plugin check <dir>
        rokan-plugin pack <dir>
-       rokan-plugin run [--data <dir>] [--old-version <version>] [--stop-services] <dir> <function> [json-args]
-       rokan-plugin manifest <dir | file.toml>";
+       rokan-plugin run [--data <dir>] [--old-version <version>] [--source-version <version>] [--stop-services]
+                        <dir> <function> [json-args]
+       rokan-plugin manifest <dir | file.toml>
+       rokan-plugin index <dir> <serial>";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -34,18 +37,25 @@ fn main() -> ExitCode {
             }
         }
         Some("run") => run_command(&args[1..]),
-        Some("manifest") if args.len() == 2 => match manifest_json(args[1].as_ref()) {
-            Ok(json) => {
-                let mut out = std::io::stdout().lock();
-                match out.write_all(&json).and_then(|_| out.flush()) {
-                    Ok(()) => ExitCode::SUCCESS,
-                    Err(e) => fail(&[format!("stdout: {e}")]),
-                }
-            }
-            Err(errors) => fail(&errors),
+        Some("manifest") if args.len() == 2 => print(manifest_json(args[1].as_ref())),
+        Some("index") if args.len() == 3 => match args[2].parse() {
+            Ok(serial) => print(package::index(args[1].as_ref(), serial).map_err(|e| vec![e])),
+            Err(_) => usage(),
         },
         Some(arg) if arg == call::ARG => rokan_plugin_core::child_main(),
         _ => usage(),
+    }
+}
+
+fn print(json: Result<Vec<u8>, Vec<String>>) -> ExitCode {
+    let json = match json {
+        Ok(json) => json,
+        Err(errors) => return fail(&errors),
+    };
+    let mut out = std::io::stdout().lock();
+    match out.write_all(&json).and_then(|_| out.flush()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => fail(&[format!("stdout: {e}")]),
     }
 }
 
@@ -66,7 +76,7 @@ fn manifest_json(path: &Path) -> Result<Vec<u8>, Vec<String>> {
 }
 
 fn run_command(mut args: &[String]) -> ExitCode {
-    let (mut data, mut old_version, mut stop_services) = (None, None, false);
+    let (mut data, mut old_version, mut source_version, mut stop_services) = (None, None, None, false);
     loop {
         match args {
             [flag, rest @ ..] if flag == "--stop-services" => {
@@ -79,6 +89,10 @@ fn run_command(mut args: &[String]) -> ExitCode {
             }
             [flag, value, rest @ ..] if flag == "--old-version" => {
                 old_version = Some(value.clone());
+                args = rest;
+            }
+            [flag, value, rest @ ..] if flag == "--source-version" => {
+                source_version = Some(value.clone());
                 args = rest;
             }
             _ => break,
@@ -109,6 +123,7 @@ fn run_command(mut args: &[String]) -> ExitCode {
         args: json,
         data,
         old_version,
+        source_version,
         stop_services,
     });
     println!("{}", outcome.reply);

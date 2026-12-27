@@ -1,0 +1,63 @@
+api = 1
+id = "docker-commands"
+version = "1.0.0"
+name = { en = "Docker Commands", zh-Hans = "Docker 常用命令", ja = "Docker の基本コマンド", ko = "Docker 기본 명령", ru = "Команды Docker" }
+summary = { en = "12 quick commands", zh-Hans = "12 条快捷命令", ja = "クイックコマンド 12 件", ko = "빠른 명령 12개", ru = "12 быстрых команд" }
+author = "Rokan"
+agent = "0.1.1"
+
+[description]
+en = "Commands for looking at containers, logs, images, networks and disk usage. None of them changes anything. Choosing one only fills it in; the ones for a single container end where its name goes."
+zh-Hans = "用于查看容器、日志、镜像、网络和磁盘占用的命令，均不作更改。选择后只填入，不执行；针对单个容器的命令需在末尾补上容器名称。"
+ja = "コンテナ、ログ、イメージ、ネットワーク、ディスク使用量を確認するコマンドです。いずれも変更は行いません。選択すると入力されるだけで、実行はされません。単一のコンテナを対象とするコマンドは、末尾にコンテナ名を入力します。"
+ko = "컨테이너, 로그, 이미지, 네트워크, 디스크 사용량을 확인하는 명령입니다. 어떤 명령도 변경을 수행하지 않습니다. 선택하면 입력만 되고 실행되지 않으며, 단일 컨테이너용 명령은 끝에 컨테이너 이름을 입력합니다."
+ru = "Команды для просмотра контейнеров, журналов, образов, сетей и занятого места. Ни одна из них ничего не меняет. Выбранная команда только подставляется, но не выполняется; в конце команд для одного контейнера нужно указать его имя."
+
+# A trailing space marks where the name of the container goes.
+[[commands]]
+name = { en = "Running containers", zh-Hans = "运行中的容器", ja = "実行中のコンテナ", ko = "실행 중인 컨테이너", ru = "Запущенные контейнеры" }
+command = "docker ps"
+
+[[commands]]
+name = { en = "All containers", zh-Hans = "全部容器", ja = "すべてのコンテナ", ko = "모든 컨테이너", ru = "Все контейнеры" }
+command = "docker ps -a"
+
+[[commands]]
+name = { en = "CPU and memory usage", zh-Hans = "CPU 和内存占用", ja = "CPU とメモリの使用量", ko = "CPU 및 메모리 사용량", ru = "Использование ЦП и памяти" }
+command = "docker stats --no-stream"
+
+[[commands]]
+name = { en = "Last 200 log lines", zh-Hans = "最近 200 行日志", ja = "ログの最後の 200 行", ko = "최근 로그 200줄", ru = "Последние 200 строк журнала" }
+command = "docker logs --tail 200 "
+
+[[commands]]
+name = { en = "Follow the log", zh-Hans = "持续显示日志", ja = "ログを継続表示", ko = "로그 계속 표시", ru = "Журнал в реальном времени" }
+command = "docker logs -f --tail 20 "
+
+[[commands]]
+name = { en = "Processes in a container", zh-Hans = "容器内的进程", ja = "コンテナ内のプロセス", ko = "컨테이너 내 프로세스", ru = "Процессы в контейнере" }
+command = "docker top "
+
+[[commands]]
+name = { en = "Container details", zh-Hans = "容器详细信息", ja = "コンテナの詳細", ko = "컨테이너 세부 정보", ru = "Сведения о контейнере" }
+command = "docker inspect "
+
+[[commands]]
+name = { en = "Compose projects", zh-Hans = "Compose 项目", ja = "Compose プロジェクト", ko = "Compose 프로젝트", ru = "Проекты Compose" }
+command = "docker compose ls -a"
+
+[[commands]]
+name = { en = "Images", zh-Hans = "镜像", ja = "イメージ", ko = "이미지", ru = "Образы" }
+command = "docker image ls"
+
+[[commands]]
+name = { en = "Networks", zh-Hans = "网络", ja = "ネットワーク", ko = "네트워크", ru = "Сети" }
+command = "docker network ls"
+
+[[commands]]
+name = { en = "Volumes", zh-Hans = "数据卷", ja = "ボリューム", ko = "볼륨", ru = "Тома" }
+command = "docker volume ls"
+
+[[commands]]
+name = { en = "Disk usage", zh-Hans = "磁盘占用", ja = "ディスク使用量", ko = "디스크 사용량", ru = "Занятое место" }
+command = "docker system df"

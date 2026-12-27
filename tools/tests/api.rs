@@ -18,6 +18,48 @@ fn copy_dir(from: &Path, to: &Path) {
 }
 
 #[test]
+fn run_command_takes_a_source_version() {
+    let tmp = tempfile::tempdir().unwrap();
+    let api = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/api");
+    let toml = std::fs::read_to_string(api.join("package/plugin.toml"))
+        .unwrap()
+        .replace("0.1.0", "0.1.1");
+    let source = "[packages]\ndnf = [\"demo\"]\n[[sources]]\nmanager = \"dnf\"\nurl = \"https://example.com\"\n\
+                  key = \"k\"\npackages = [\"demo\"]\ntake = [\"demo\"]\nreleases = { 9 = [\"18\"] }\n";
+    let server = "export function install(ctx) { rokan.log(ctx.source_version); }";
+    std::fs::write(tmp.path().join("server.js"), server).unwrap();
+    for (manifest, expected) in [
+        (format!("{toml}{source}"), (Some(0), "18\n", "{\"ok\":null}\n")),
+        (
+            toml,
+            (
+                Some(1),
+                "",
+                "{\"error\":{\"kind\":\"args\",\"message\":\"--source-version is only for a plugin with [[sources]]\"}}\n",
+            ),
+        ),
+    ] {
+        std::fs::write(tmp.path().join("plugin.toml"), manifest).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_rokan-plugin"))
+            .args(["run", "--source-version", "18", "--data"])
+            .arg(tmp.path().join("data"))
+            .arg(tmp.path())
+            .arg("install")
+            .output()
+            .unwrap();
+        let text = |bytes| String::from_utf8_lossy(bytes).into_owned();
+        assert_eq!(
+            (
+                out.status.code(),
+                text(&out.stderr).as_str(),
+                text(&out.stdout).as_str()
+            ),
+            expected
+        );
+    }
+}
+
+#[test]
 fn run_command_prints_entries_then_the_reply() {
     let tmp = tempfile::tempdir().unwrap();
     let package = tmp.path().join("package");

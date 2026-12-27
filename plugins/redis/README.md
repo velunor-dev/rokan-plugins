@@ -1,6 +1,7 @@
 # Redis
 
-Installs Redis from the distribution's packages and manages it from the Rokan plugin page.
+Installs Redis from the distribution's packages, or a chosen version from the official source, and manages it from the
+Rokan plugin page.
 
 | Package manager | Package | Service | Config file | Tested |
 |---|---|---|---|---|
@@ -11,6 +12,21 @@ Installs Redis from the distribution's packages and manages it from the Rokan pl
 Fedora, RHEL 10 and Arch no longer ship Redis; they ship Valkey, the compatible fork, and this plugin manages it in the
 same way. The plugin installs wherever the package exists. The service, status and log work with any version;
 changing settings needs Redis 7.0 or later, and on an older server the two forms say so and change nothing.
+
+## The official source
+
+Choosing a version when installing adds [packages.redis.io](https://redis.io/docs/latest/operate/oss_and_stack/install/)
+as [manifest.md](../../docs/manifest.md#sources) describes. It then stays on that branch: patch releases arrive with
+system updates. These packages load the modules for JSON, search, time series and probabilistic types.
+
+| Package manager | Offered | Package | Service | Config file | Tested |
+|---|---|---|---|---|---|
+| apt | 8.0 to 8.12 on Debian 12 and 13, Ubuntu 22.04 and 24.04; 8.8 to 8.12 on Ubuntu 26.04 | `redis-server` | `redis-server.service` | `/etc/redis/redis.conf` | Debian 12 and 13 on ARM64: 8.10 in full, the others installed and queried; Ubuntu and x86-64 not run |
+| dnf | 8.0 to 8.12 on RHEL 8 and 9 and their rebuilds; 8.8 to 8.12 on 10 | `redis` | `redis.service` | `/etc/redis/redis.conf` | Rocky Linux 10 on ARM64: 8.10 in full, 8.8 and 8.12 installed and queried; 8, 9 and x86-64 not run |
+
+The versions are those the source holds for both x86-64 and ARM64 (2026-12-26). `redis-deb.asc` and `redis-rpm.asc` are
+the keys Redis has signed with since it revoked its old one in December 2026. The dnf source is made for Rocky Linux;
+other rebuilds use the same packages.
 
 ## The page
 
@@ -95,8 +111,9 @@ The log link, the status and the settings need `server.js`.
 
 ## Tests
 
-`tests/e2e/redis.sh` runs every query and action against the stock packages in a Debian systemd container
-([testing.md](../../docs/testing.md)) and checks the results, the config file's bytes and that the server never
-restarted, including saves cut off between `CONFIG SET` and `CONFIG REWRITE`, a rewrite failing inside the
-transaction, replies cut short or interleaved with timing lines, another Redis on the configured port (readable or
-not), a service started with another config file, an included file, `aclfile`, `port 0` and loopback spellings.
+`tests/e2e/redis.sh` runs every query and action in a systemd container, against Debian's packages or the official
+source on Debian and Rocky Linux ([testing.md](../../docs/testing.md)), after a system update, and checks the results,
+the config file's bytes and that the server never restarted, including saves cut off between `CONFIG SET` and `CONFIG
+REWRITE`, a rewrite failing inside the transaction, replies cut short or interleaved with timing lines, another Redis on
+the configured port (readable or not), a service started with another config file, an included file, `aclfile`, `port 0`
+and loopback spellings.

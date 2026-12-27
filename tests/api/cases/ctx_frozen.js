@@ -5,4 +5,5 @@ export function install(ctx) {
     rokan.log(`${e.name}: ${e.message}`);
   }
   rokan.log(`${ctx.version} ${Object.isFrozen(ctx)}`);
+  rokan.log(`source_version ${JSON.stringify(ctx.source_version)}`);
 }

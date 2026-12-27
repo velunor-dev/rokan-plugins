@@ -1,5 +1,6 @@
 // @ts-check
-// Redis on Debian and Ubuntu; Valkey, the drop-in fork that Fedora, RHEL 10 and Arch ship instead, elsewhere.
+// Redis on Debian and Ubuntu and from the official source; Valkey, the drop-in fork that Fedora, RHEL 10 and Arch ship
+// instead, elsewhere. The official apt packages lie where Debian's do.
 // Settings are read from the running server (CONFIG GET, INFO) and changed there; Redis writes them to its own config
 // file (CONFIG REWRITE, comments kept). Nothing restarts, and nothing is remembered between calls.
 // Every exchange with the server is one redis-cli run whose commands are one MULTI ... EXEC transaction: they run on
@@ -35,6 +36,7 @@
 const LAYOUT = {
   apt: { conf: "/etc/redis/redis.conf", cli: "redis-cli", unit: "redis-server.service" },
   dnf: { conf: "/etc/valkey/valkey.conf", cli: "valkey-cli", unit: "valkey.service" },
+  "dnf source": { conf: "/etc/redis/redis.conf", cli: "redis-cli", unit: "redis.service" },
   pacman: { conf: "/etc/valkey/valkey.conf", cli: "valkey-cli", unit: "valkey.service" },
 };
 
@@ -58,7 +60,9 @@ const REWRITE = '"CONFIG" "REWRITE"';
 
 /** @param {Context} ctx */
 function layout(ctx) {
-  return LAYOUT[ctx.package_manager ?? ""] ?? rokan.fail("This host's package manager is not supported.");
+  const manager = ctx.package_manager ?? "";
+  return LAYOUT[manager === "dnf" && ctx.source_version !== null ? "dnf source" : manager] ??
+    rokan.fail("This host's package manager is not supported.");
 }
 
 /**

@@ -3,7 +3,7 @@
   "call": "prepare",
   "ok": null,
   "logs": [
-   "prepare arch:string data_dir:string id:string old_version:null package_dir:string version:string",
+   "prepare arch:string data_dir:string id:string old_version:null package_dir:string source_version:null version:string",
    "contract 1.0.0 null undefined true"
   ]
  },
@@ -11,7 +11,7 @@
   "call": "install",
   "ok": null,
   "logs": [
-   "install arch:string data_dir:string id:string old_version:null package_dir:string version:string",
+   "install arch:string data_dir:string id:string old_version:null package_dir:string source_version:null version:string",
    "contract 1.0.0 null undefined true"
   ]
  },
@@ -19,7 +19,7 @@
   "call": "uninstall",
   "ok": null,
   "logs": [
-   "uninstall arch:string data_dir:string id:string old_version:null package_dir:string version:string",
+   "uninstall arch:string data_dir:string id:string old_version:null package_dir:string source_version:null version:string",
    "contract 1.0.0 null undefined true"
   ]
  },
@@ -28,7 +28,7 @@
   "old_version": "0.9.0",
   "ok": null,
   "logs": [
-   "update arch:string data_dir:string id:string old_version:string package_dir:string version:string",
+   "update arch:string data_dir:string id:string old_version:string package_dir:string source_version:null version:string",
    "contract 1.0.0 0.9.0 undefined true"
   ]
  },

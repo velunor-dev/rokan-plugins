@@ -7,6 +7,16 @@ use rokan_plugin_core::manifest;
 use rokan_plugin_core::package::{self as archive, Entry};
 use std::io::{Read, Write};
 use std::path::Path;
+use std::process::Command;
+
+const REDIS_FILES: [&str; 6] = [
+    "plugin.json",
+    "icon.svg",
+    "redis-deb.asc",
+    "redis-rpm.asc",
+    "server.js",
+    "ui.js",
+];
 
 fn redis() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins/redis")
@@ -42,7 +52,7 @@ fn pack_is_reproducible_and_holds_the_package_files() {
 
     let got = entries(&first);
     let names: Vec<_> = got.iter().map(|e| e.0.as_str()).collect();
-    assert_eq!(names, ["plugin.json", "icon.svg", "server.js", "ui.js"]);
+    assert_eq!(names, REDIS_FILES);
     assert!(got.iter().all(|e| e.1 == 0o644 && e.2 == 0));
     let toml = std::fs::read_to_string(redis().join("plugin.toml")).unwrap();
     assert_eq!(got[0].3, manifest::canonical_json(&toml).unwrap());
@@ -120,6 +130,9 @@ name = { en = "Demo" }
 summary = { en = "A demo" }
 author = "Rokan"
 agent = "0.1.0"
+
+[packages]
+apt = ["demo"]
 "#;
 
 #[test]
@@ -147,6 +160,7 @@ fn modules_load_from_the_packed_archive() {
         args: None,
         data: Some(out.path().join("data")),
         old_version: None,
+        source_version: None,
         stop_services: false,
     });
     assert_eq!(outcome.reply, serde_json::json!({ "ok": null }));
@@ -290,6 +304,7 @@ fn read_round_trips_write() {
         .collect();
     assert_eq!(got.files, sources);
 
+    let json = manifest::canonical_json(MANIFEST).unwrap();
     let files = [
         Entry {
             path: format!("{}/{}.js", "d".repeat(120), "f".repeat(120)),
@@ -400,7 +415,7 @@ fn pack_output_keeps_the_archive_format() {
         ],
     );
     for (bytes, names) in [
-        (&packed, vec!["plugin.json", "icon.svg", "server.js", "ui.js"]),
+        (&packed, REDIS_FILES.to_vec()),
         (&written, vec!["plugin.json", "b.js", long.as_str()]),
     ] {
         assert_eq!(bytes[..10], [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 2, 255]);
@@ -886,5 +901,66 @@ fn read_errors_show_no_control_characters() {
     assert!(
         e.contains("only regular files") && !e.contains(char::is_control),
         "{e:?}"
+    );
+}
+
+#[test]
+fn index_lists_the_packages_of_a_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let add = |file: &str, id: &str, version: &str| {
+        let toml = MANIFEST
+            .replace("\"demo\"", &format!("\"{id}\""))
+            .replace("1.0.0", version);
+        let entry = Entry {
+            path: "server.js".into(),
+            executable: false,
+            data: b"export {};".to_vec(),
+        };
+        let bytes = archive::write(&manifest::canonical_json(&toml).unwrap(), &[entry]);
+        std::fs::write(dir.path().join(file), &bytes).unwrap();
+        bytes.len()
+    };
+    let index = |serial: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_rokan-plugin"))
+            .arg("index")
+            .arg(dir.path())
+            .arg(serial)
+            .output()
+            .unwrap();
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        (out.status.code(), text(out.stdout), text(out.stderr))
+    };
+    std::fs::write(dir.path().join("index.json"), "{}").unwrap();
+    let mut expected = Vec::new();
+    for (id, version) in [("aa", "2.0.0"), ("demo", "1.9.0"), ("demo", "1.10.0")] {
+        let file = format!("{id}-{version}.tar.gz");
+        let size = add(&file, id, version);
+        let sum = Command::new("shasum")
+            .args(["-a", "256"])
+            .arg(dir.path().join(&file))
+            .output()
+            .unwrap();
+        let sum = String::from_utf8(sum.stdout).unwrap();
+        expected.push(format!(
+            r#"{{"agent":"0.1.0","id":"{id}","sha256":"{}","size":{size},"version":"{version}"}}"#,
+            &sum[..64]
+        ));
+    }
+    let expected = format!(r#"{{"serial":3,"packages":[{}]}}"#, expected.join(","));
+    assert_eq!(index("3"), (Some(0), expected, String::new()));
+    assert_eq!(index("three").0, Some(2));
+
+    add("demo-1.9.0-copy.tar.gz", "demo", "1.9.0");
+    let (code, out, err) = index("3");
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    assert_eq!(
+        err,
+        "demo-1.9.0-copy.tar.gz: holds demo 1.9.0, which belongs in demo-1.9.0.tar.gz\n"
+    );
+    std::fs::write(dir.path().join("demo-1.9.0-copy.tar.gz"), "x").unwrap();
+    assert!(
+        index("3")
+            .2
+            .starts_with("demo-1.9.0-copy.tar.gz: the archive does not start")
     );
 }

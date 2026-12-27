@@ -6,7 +6,7 @@
 use crate::package;
 use rokan_plugin_core::engine::{self, Engine, Imports};
 use rokan_plugin_core::manifest::{self, FieldKind, Manifest};
-use rokan_plugin_core::package::MAX_MANIFEST;
+use rokan_plugin_core::package::{MAX_MANIFEST, check_contents};
 use rquickjs::{Ctx, Object, Value};
 use serde_json::Value as Json;
 use std::collections::BTreeSet;
@@ -57,6 +57,12 @@ fn findings(dir: &Path) -> Result<Manifest, Vec<String>> {
         }
     };
     if errors.is_empty() {
+        errors.extend(check_contents(&manifest, |path| {
+            files
+                .contains(path)
+                .then(|| std::fs::read(dir.join(path)).ok())
+                .flatten()
+        }));
         server(dir, &files, &manifest, &mut errors);
         ui(dir, &files, &manifest, &mut errors);
         if files.contains("icon.svg") {

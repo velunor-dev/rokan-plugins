@@ -30,7 +30,7 @@ fn many_tiny_rows_in_parallel_stay_small() {
         let request = Request {
             dir: dir.clone(),
             function: format!("queries.{}", manifest.queries[0].id),
-            ctx: Ctx::new(&manifest, dir.clone(), tmp.path().into(), None),
+            ctx: Ctx::new(&manifest, dir.clone(), tmp.path().into(), None, None),
             args: None,
             seconds: 30,
         };
@@ -61,7 +61,7 @@ fn the_engine_hands_on_many_tiny_rows_as_text() {
     let request = Request {
         dir: dir.clone(),
         function: format!("queries.{id}"),
-        ctx: Ctx::new(&manifest, dir.clone(), dir.clone(), None),
+        ctx: Ctx::new(&manifest, dir.clone(), dir.clone(), None, None),
         args: None,
         seconds: 30,
     };

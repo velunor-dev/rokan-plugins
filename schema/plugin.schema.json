@@ -12,6 +12,7 @@
     "version": { "$ref": "#/$defs/version" },
     "name": { "$ref": "#/$defs/text64" },
     "summary": { "$ref": "#/$defs/text200" },
+    "description": { "$ref": "#/$defs/text2000" },
     "author": { "type": "string", "minLength": 1, "maxLength": 64 },
     "agent": { "$ref": "#/$defs/version" },
     "requires": { "type": "array", "uniqueItems": true, "items": { "enum": ["docker"] } },
@@ -108,6 +109,35 @@
         "if": { "required": ["confirm"] },
         "then": { "required": ["danger"], "properties": { "danger": { "const": true } } }
       }
+    },
+    "sources": { "type": "array", "maxItems": 2, "items": { "$ref": "#/$defs/source" } },
+    "themes": {
+      "description": "Theme files at the top of the package. Only for a plugin that runs on this computer.",
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": { "type": "string", "maxLength": 255, "pattern": "^[^/\\\\]+\\.json$" }
+    },
+    "commands": {
+      "description": "Quick commands. Only for a plugin that runs on this computer.",
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "command"],
+        "properties": {
+          "name": { "$ref": "#/$defs/text64" },
+          "command": { "type": "string", "minLength": 1, "maxLength": 1000, "pattern": "^[^\\r\\n]+$" }
+        }
+      }
+    }
+  },
+  "if": { "anyOf": [{ "required": ["themes"] }, { "required": ["commands"] }] },
+  "then": {
+    "properties": {
+      "requires": false, "permissions": false, "packages": false, "services": false, "ports": false, "logs": false,
+      "queries": false, "actions": false, "sources": false
     }
   },
   "$defs": {
@@ -126,6 +156,76 @@
       "required": ["en"],
       "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9-]{1,15}$" },
       "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 200 }
+    },
+    "text2000": {
+      "type": "object",
+      "required": ["en"],
+      "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9-]{1,15}$" },
+      "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 2000 }
+    },
+    "sourceTemplate": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^([a-z0-9./-]|\\{(version|release)\\})+$"
+    },
+    "sourcePattern": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^([A-Za-z0-9.+_:*-]|\\{(version|release)\\})+$"
+    },
+    "source": {
+      "description": "The software's official package source for one package manager.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["manager", "url", "key", "packages", "take", "releases"],
+      "properties": {
+        "manager": { "enum": ["apt", "dnf"] },
+        "url": {
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^https://(?!/)([A-Za-z0-9._~/:-]|\\{(version|release)\\}|\\$basearch)+$"
+        },
+        "suite": { "$ref": "#/$defs/sourceTemplate" },
+        "component": { "$ref": "#/$defs/sourceTemplate" },
+        "key": { "description": "The package file with the PGP public keys.", "type": "string", "maxLength": 255 },
+        "signed_metadata": { "type": "boolean", "default": false },
+        "packages": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": { "type": "string", "pattern": "^([A-Za-z0-9]|\\{version\\})(([A-Za-z0-9+._-]|\\{version\\})*([A-Za-z0-9+._]|\\{version\\}))?$" }
+        },
+        "take": {
+          "description": "The only packages ever taken from the source.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/sourcePattern" }
+        },
+        "pin": { "$ref": "#/$defs/sourcePattern" },
+        "services": {
+          "type": "array",
+          "maxItems": 8,
+          "items": { "type": "string", "maxLength": 256, "pattern": "^([A-Za-z0-9:_.@]|\\{version\\})([A-Za-z0-9:_.@-]|\\{version\\})*\\.service$" }
+        },
+        "releases": {
+          "description": "The versions each release can install, newest first.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "pattern": "^[a-z0-9]{1,32}$" },
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "maxLength": 16, "pattern": "^[0-9]+(\\.[0-9]+)*$" }
+          }
+        }
+      },
+      "if": { "properties": { "manager": { "const": "apt" } } },
+      "then": { "required": ["suite", "component"], "properties": { "signed_metadata": { "const": false } } },
+      "else": { "properties": { "suite": false, "component": false, "pin": false } }
     },
     "packageList": {
       "type": "array",

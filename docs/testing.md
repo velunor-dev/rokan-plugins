@@ -38,7 +38,8 @@ tsc --noEmit --allowJs --checkJs --strict --target es2023 --module esnext --modu
 ## Run a function
 
 ```sh
-rokan-plugin run [--data <dir>] [--old-version <version>] [--stop-services] <dir> <function> [json-args]
+rokan-plugin run [--data <dir>] [--old-version <version>] [--source-version <version>] [--stop-services]
+                 <dir> <function> [json-args]
 ```
 
 - `<dir>` is a plugin source directory (`plugin.toml`) or an unpacked package (`plugin.json`).
@@ -58,6 +59,10 @@ rokan-plugin run [--data <dir>] [--old-version <version>] [--stop-services] <dir
 - `--data` sets the data directory (default `/var/lib/rokan-plugin/<id>`, created with mode 0700);
   `--old-version` sets `ctx.old_version` and is required for `update` (an update always replaces some version) and
   refused for every other function.
+- `--source-version` sets `ctx.source_version`, as if the software had been installed from the plugin's official source
+  ([manifest.md](manifest.md#sources)) in that version, and with it which services are managed. Pass it to every call of
+  such an installation. Any version is accepted, since an update keeps one the plugin no longer offers, but only for a
+  plugin with `[[sources]]`.
 - `rokan.log` lines go to stderr as they come. The result is one JSON line on stdout: `{"ok": …}` (for queries
   `{"ok": {"rows": […], "truncated": false, "invalid": []}}`) or `{"error": {"kind": "args" | "fail" | "script" | "timeout",
   "message": "…"}}`; the exit status is 0 or 1.
@@ -76,7 +81,11 @@ packages the installation added. The agent's commands, all with `LC_ALL=C`:
 | dnf | `dnf install -y --setopt=install_weak_deps=False <packages>` | `rpm -e <packages>` |
 | pacman | `pacman -S --needed --noconfirm <packages>`, refused while upgrades are pending | `pacman -R --noconfirm <packages>` |
 
-Only the declared packages are removed, and none that another installed package needs: what they brought along stays.
+With an official source, write its files as [manifest.md](manifest.md#sources) describes and install the source's
+`packages` instead of the manifest's.
+
+Only the declared packages are removed, with those of an official apt source that came with them and depend on them, and
+none that another installed package needs: what else they brought along stays.
 
 Secrets typed into `json-args` end up in your shell history and the process list of your test machine; use throwaway
 values.
@@ -150,12 +159,17 @@ sanitizer in debug builds, and its runtime is not linked.
 
 [`tests/e2e/`](../tests/e2e) holds one script per plugin that installs it as the agent would and runs every query and
 action against the real software, asserting results, file bytes and service state; it exits non-zero when any
-assertion fails. The two here expect Debian; `setup` in `lib.sh` also works on the Rocky Linux and Arch images above.
-Run one with the static binary in a throwaway container:
+assertion fails. Run one with the static binary in a throwaway container:
 
 ```sh
 tests/e2e/run.sh plugin-test redis target/aarch64-unknown-linux-musl/release/rokan-plugin
+tests/e2e/run.sh plugin-test redis target/aarch64-unknown-linux-musl/release/rokan-plugin 8.10
 ```
+
+The last argument picks a version from the plugin's official source. `install_packages` in `lib.sh` then writes the
+source as the agent does, and `system_update` runs an ordinary update of the whole system; after each, the packages have
+to be of that version and nothing outside `take` may have come from the source. Both scripts run on the Debian images,
+PostgreSQL's on Rocky Linux too, and Redis's there with an official version only.
 
 ## The contract cases
 

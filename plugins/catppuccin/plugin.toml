@@ -1,0 +1,15 @@
+api = 1
+id = "catppuccin"
+version = "1.0.0"
+name = { en = "Catppuccin" }
+summary = { en = "3 dark themes", zh-Hans = "3 套深色配色", ja = "ダークテーマ 3 種", ko = "어두운 테마 3종", ru = "3 тёмные темы" }
+author = "Rokan"
+agent = "0.1.1"
+themes = ["mocha.json", "macchiato.json", "frappe.json"]
+
+[description]
+en = "The three dark Catppuccin flavors. Once installed, choose one in Settings › Appearance."
+zh-Hans = "Catppuccin 的 3 套深色配色，安装后在「设置 · 外观」中选择。"
+ja = "Catppuccin のダークテーマ 3 種。インストール後、「設定 · 外観」で選択できます。"
+ko = "Catppuccin의 어두운 테마 3종입니다. 설치 후 '설정 · 모양'에서 선택할 수 있습니다."
+ru = "Три тёмные темы Catppuccin. После установки доступны в разделе «Настройки · Внешний вид»."

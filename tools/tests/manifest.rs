@@ -1,6 +1,8 @@
-//! Manifest rules: one valid manifest, then one edit per rule with the error it must produce.
+//! Manifest rules: one valid manifest, then one edit per rule with the error it must produce. The rules for official
+//! sources and for plugins of this computer are held against the schema too, except `NOT_IN_SCHEMA`: references between
+//! parts, `$basearch` with apt and control characters.
 
-use rokan_plugin_core::manifest::{self, Manifest};
+use rokan_plugin_core::manifest::{self, Manifest, Repository};
 use rokan_plugin_core::package;
 use serde_json::json;
 use std::path::Path;
@@ -650,5 +652,358 @@ fn contract_package_json_is_current() {
             std::fs::read(root.join(&json)).is_ok_and(|got| got == expected),
             "{json} is not current; run `rokan-plugin manifest {argument} > {json}`"
         );
+    }
+}
+
+const OFFICIAL: &str = r#"
+api = 1
+id = "demo"
+version = "1.0.0"
+name = { en = "Demo" }
+summary = { en = "A demo" }
+description = { en = "First line.\nSecond line." }
+author = "Rokan"
+agent = "0.1.1"
+
+[packages]
+apt = ["demo-server"]
+dnf = ["demo"]
+pacman = ["demo"]
+
+[[services]]
+unit = { apt = "demo-server.service", dnf = "demo.service", pacman = "demo.service" }
+
+[[services]]
+from = "units"
+
+[[queries]]
+id = "units"
+label = { en = "Units" }
+columns = [{ id = "unit", label = { en = "Unit" }, chars = "a-z", max = 9 }]
+
+[[sources]]
+manager = "apt"
+url = "https://packages.example.com/deb"
+suite = "{release}-demo"
+component = "main"
+key = "keys/deb.asc"
+packages = ["demo-{version}"]
+take = ["demo-{version}", "demo-{version}-*", "libdemo5"]
+pin = "6:{version}.*"
+releases = { bookworm = ["18", "17"], trixie = ["18"] }
+
+[[sources]]
+manager = "dnf"
+url = "https://download.example.com/{version}/rhel-{release}-$basearch"
+key = "rpm.asc"
+signed_metadata = true
+packages = ["demo{version}-server", "demo{version}"]
+take = ["demo{version}*"]
+services = ["demo-{version}.service"]
+releases = { "9" = ["9.6", "18"] }
+"#;
+
+const LOCAL: &str = r#"
+api = 1
+id = "demo"
+version = "1.0.0"
+name = { en = "Demo" }
+summary = { en = "A demo" }
+author = "Rokan"
+agent = "0.1.1"
+themes = ["mocha.json", "latte.json"]
+
+[[commands]]
+name = { en = "Running containers" }
+command = "docker ps"
+"#;
+
+const NOT_IN_SCHEMA: [&str; 5] = [
+    "sources: \"apt\" appears twice",
+    "sources[0].manager: [packages] has no apt",
+    "example.com/$basearch",
+    "sources[1].key: paths are relative",
+    "First\\tline.",
+];
+
+#[test]
+fn new_fields_need_the_agent_that_knows_them() {
+    let old = OFFICIAL.replace("0.1.1", "0.1.0");
+    let errors = Manifest::from_toml(&old).unwrap().validate();
+    let known = |field| format!("agent: must be at least 0.1.1, because older versions do not know {field}");
+    assert_eq!(errors, ["description", "sources"].map(known));
+    let errors = Manifest::from_toml(&LOCAL.replace("0.1.1", "0.0.9"))
+        .unwrap()
+        .validate();
+    assert_eq!(errors, ["themes", "commands"].map(known));
+}
+
+fn refused(base: &str, cases: &[(&str, &str, &str)]) {
+    let schema = Path::new(env!("CARGO_MANIFEST_DIR")).join("../schema/plugin.schema.json");
+    let schema = serde_json::from_slice(&std::fs::read(schema).unwrap()).unwrap();
+    let schema = jsonschema::validator_for(&schema).unwrap();
+    let accepted =
+        |toml: &str| schema.is_valid(&serde_json::from_slice(&manifest::canonical_json(toml).unwrap()).unwrap());
+    assert!(accepted(base));
+    for (from, to, expected) in cases {
+        assert!(base.contains(from), "{from:?} is not in the base manifest");
+        let broken = base.replacen(from, to, 1);
+        if !NOT_IN_SCHEMA.iter().any(|rule| expected == rule || to.contains(rule)) {
+            assert!(!accepted(&broken), "the schema accepts {to:?}");
+        }
+        let got = errors(&broken);
+        assert!(
+            got.iter().any(|e| e.contains(expected)),
+            "{to:?}: expected {expected:?}, got {got:?}"
+        );
+    }
+}
+
+#[test]
+fn official_sources() {
+    assert_eq!(errors(OFFICIAL), Vec::<String>::new());
+    let m = Manifest::from_toml(OFFICIAL).unwrap();
+    assert!(!m.is_local());
+    assert!(m.repository("pacman").is_none());
+    let (apt, dnf) = (m.repository("apt").unwrap(), m.repository("dnf").unwrap());
+    assert!(!apt.signed_metadata && dnf.signed_metadata);
+    assert_eq!(
+        Repository::fill(&dnf.url, "18", "9"),
+        "https://download.example.com/18/rhel-9-$basearch"
+    );
+    for (manager, version, packages, units) in [
+        ("apt", None, &["demo-server"][..], &["demo-server.service"][..]),
+        ("apt", Some("18"), &["demo-18"], &["demo-server.service"]),
+        ("dnf", None, &["demo"], &["demo.service"]),
+        (
+            "dnf",
+            Some("9.5"),
+            &["demo9.5-server", "demo9.5"],
+            &["demo-9.5.service"],
+        ),
+        ("pacman", None, &["demo"], &["demo.service"]),
+        ("", None, &[], &[]),
+    ] {
+        assert_eq!(m.install_packages(manager, version), packages, "{manager} {version:?}");
+        assert_eq!(m.units(manager, version), units, "{manager} {version:?}");
+    }
+}
+
+#[test]
+fn every_source_rule_has_an_error() {
+    let many = |n: usize| format!("[{}]", (0..n).map(|i| format!("\"p{i}\",")).collect::<String>());
+    let long = format!("url = \"https://example.com/{}\"", "a".repeat(181));
+    refused(
+        OFFICIAL,
+        &[
+            (
+                "manager = \"apt\"",
+                "manager = \"pacman\"",
+                "sources[0].manager: \"pacman\" is not one of [\"apt\", \"dnf\"]",
+            ),
+            (
+                "manager = \"dnf\"",
+                "manager = \"apt\"",
+                "sources: \"apt\" appears twice",
+            ),
+            (
+                "apt = [\"demo-server\"]\n",
+                "",
+                "sources[0].manager: [packages] has no apt",
+            ),
+            ("suite = \"{release}-demo\"\n", "", "sources[0].suite: apt needs it"),
+            ("component = \"main\"\n", "", "sources[0].component: apt needs it"),
+            (
+                "key = \"rpm.asc\"",
+                "key = \"rpm.asc\"\nsuite = \"x\"",
+                "sources[1].suite: only for apt",
+            ),
+            (
+                "key = \"rpm.asc\"",
+                "key = \"rpm.asc\"\ncomponent = \"x\"",
+                "sources[1].component: only for apt",
+            ),
+            (
+                "key = \"rpm.asc\"",
+                "key = \"rpm.asc\"\npin = \"1\"",
+                "sources[1].pin: only for apt",
+            ),
+            (
+                "component = \"main\"",
+                "component = \"main\"\nsigned_metadata = true",
+                "sources[0].signed_metadata: only for dnf",
+            ),
+            (
+                "\"https://packages",
+                "\"http://packages",
+                "sources[0].url: must start with",
+            ),
+            (
+                "\"https://packages.example.com/deb\"",
+                "\"https:///deb\"",
+                "sources[0].url: must start with",
+            ),
+            ("example.com/deb\"", "example.com/de b\"", "sources[0].url: must be"),
+            ("example.com/deb\"", "example.com/deb\\n\"", "sources[0].url: must be"),
+            (
+                "example.com/deb\"",
+                "example.com/$basearch\"",
+                "sources[0].url: must be",
+            ),
+            ("$basearch", "$arch", "sources[1].url: must be"),
+            ("$basearch", "{arch}", "sources[1].url: must be"),
+            (
+                "url = \"https://packages.example.com/deb\"",
+                &long,
+                "sources[0].url: must be",
+            ),
+            ("{release}-demo", "{Release}", "sources[0].suite: \"{Release}\" must be"),
+            ("\"main\"", "\"\"", "sources[0].component: \"\" must be"),
+            ("\"libdemo5\"", "\"lib demo\"", "sources[0].take: \"lib demo\" must be"),
+            (
+                "take = [\"demo{version}*\"]",
+                "take = []",
+                "sources[1].take: must have 1 to 32 entries",
+            ),
+            (
+                "take = [\"demo{version}*\"]",
+                &format!("take = {}", many(33)),
+                "sources[1].take: must have 1 to 32 entries",
+            ),
+            (
+                "packages = [\"demo-{version}\"]",
+                "packages = []",
+                "sources[0].packages: must have 1 to 32 entries",
+            ),
+            (
+                "packages = [\"demo-{version}\"]",
+                "packages = [\"demo-*\"]",
+                "sources[0].packages: \"demo-*\" is not a package name",
+            ),
+            (
+                "packages = [\"demo-{version}\"]",
+                "packages = [\"demo-{release}\"]",
+                "sources[0].packages: \"demo-{release}\" is not a package name",
+            ),
+            (
+                "\"6:{version}.*\"",
+                "\"6 {version}\"",
+                "sources[0].pin: \"6 {version}\" must be",
+            ),
+            (
+                "\"demo-{version}.service\"",
+                "\"demo-{version}\"",
+                "sources[1].services: \"demo-{version}\" is not a systemd service name",
+            ),
+            (
+                "services = [\"demo-{version}.service\"]",
+                &format!("services = {}", many(9)),
+                "sources[1].services: at most 8",
+            ),
+            ("\"rpm.asc\"", "\"../rpm.asc\"", "sources[1].key: paths are relative"),
+            (
+                "releases = { \"9\" = [\"9.6\", \"18\"] }",
+                "releases = {}",
+                "sources[1].releases: must have at least one entry",
+            ),
+            (
+                "[\"9.6\", \"18\"]",
+                "[]",
+                "sources[1].releases.9: must have at least one entry",
+            ),
+            (
+                "[\"9.6\", \"18\"]",
+                "[\"18\", \"18\"]",
+                "sources[1].releases.9: \"18\" appears twice",
+            ),
+            (
+                "[\"9.6\", \"18\"]",
+                "[\"18-rc1\"]",
+                "sources[1].releases.9: \"18-rc1\" must be",
+            ),
+            ("[\"9.6\", \"18\"]", "[\"..\"]", "sources[1].releases.9: \"..\" must be"),
+            ("trixie =", "Trixie =", "sources[0].releases: \"Trixie\" must be"),
+            (
+                "First line.",
+                "First\\tline.",
+                "description.en: must be 1 to 2000 characters without control characters other than newlines",
+            ),
+            ("First line.", &"a".repeat(2000), "description.en: must be 1 to 2000"),
+            (
+                "description = { en",
+                "description = { de",
+                "description: needs an en entry",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn local_plugins() {
+    assert_eq!(errors(LOCAL), Vec::<String>::new());
+    assert!(Manifest::from_toml(LOCAL).unwrap().is_local());
+    let list = |name: &str, n: usize, item: &dyn Fn(usize) -> String| {
+        format!("{name} = [{}]", (0..n).map(item).collect::<Vec<_>>().join(","))
+    };
+    let themes = list("themes", 33, &|i| format!("\"t{i}.json\""));
+    let commands = "[[commands]]\nname = { en = \"A\" }\ncommand = \"a\"\n".repeat(64) + "[[commands]]";
+    let long = format!("\"{}\"", "a".repeat(1001));
+    refused(
+        LOCAL,
+        &[
+            (
+                "themes = [\"mocha.json\", \"latte.json\"]",
+                &themes,
+                "themes: at most 32",
+            ),
+            (
+                "\"latte.json\"",
+                "\"mocha.json\"",
+                "themes: \"mocha.json\" appears twice",
+            ),
+            ("\"latte.json\"", "\"a/latte.json\"", "themes: \"a/latte.json\" must be"),
+            ("\"latte.json\"", "\"latte.toml\"", "themes: \"latte.toml\" must be"),
+            ("[[commands]]", &commands, "commands: at most 64"),
+            ("\"docker ps\"", "\"a\\nb\"", "commands[0].command: must be 1 to 1000"),
+            ("\"docker ps\"", "\"\"", "commands[0].command: must be 1 to 1000"),
+            ("\"docker ps\"", &long, "commands[0].command: must be 1 to 1000"),
+            (
+                "{ en = \"Running containers\" }",
+                "{ de = \"x\" }",
+                "commands[0].name: needs an en entry",
+            ),
+        ],
+    );
+    let label = "label = { en = \"A\" }";
+    for (field, toml) in [
+        ("requires", "requires = [\"docker\"]\n[[commands]]".to_owned()),
+        ("permissions", "permissions = [\"docker\"]\n[[commands]]".to_owned()),
+        ("packages", "[packages]\napt = []\n[[commands]]".to_owned()),
+        (
+            "services",
+            "[[services]]\nunit = \"a.service\"\n[[commands]]".to_owned(),
+        ),
+        (
+            "ports",
+            format!("[[ports]]\nport = 1\nprotocol = \"tcp\"\n{label}\n[[commands]]"),
+        ),
+        ("logs", "[[logs]]\nunit = \"a.service\"\n[[commands]]".to_owned()),
+        (
+            "queries",
+            format!(
+                "[[queries]]\nid = \"a\"\nkind = \"status\"\n{label}\ncolumns = [{{ id = \"a\", {label} }}]\n[[commands]]"
+            ),
+        ),
+        ("actions", format!("[[actions]]\nid = \"a\"\n{label}\n[[commands]]")),
+        (
+            "sources",
+            format!(
+                "[[sources]]{}\n[[commands]]",
+                OFFICIAL.rsplit("[[sources]]").next().unwrap()
+            ),
+        ),
+    ] {
+        let expected = format!("{field}: a plugin with themes or commands runs on this computer");
+        refused(LOCAL, &[("[[commands]]", &toml, &expected)]);
     }
 }

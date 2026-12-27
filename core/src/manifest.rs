@@ -2,7 +2,18 @@
 //! the same types. Validation uses character classes and lengths only, never regular expressions, so the agent and the
 //! apps can share this code without a regex engine. The rules are documented in `docs/manifest.md` in the plugin
 //! repository. Reading `plugin.toml` and writing `plugin.json` need feature `toml`; hosts read only `plugin.json`.
+//! A manifest with themes or commands is for this computer (`is_local`) and takes nothing meant for a host. What a
+//! manifest says about files of its package is checked with them, by `package::check_contents`.
+//! A `Repository` is the software's official package source for one package manager. `{version}` and `{release}` in it
+//! stand for the chosen version and the host's release (`fill`), and no other braces pass; `packages` and `services`
+//! take `{version}` only, because `install_packages` and `units` do not know the release. `key` is the package file
+//! with the public keys that sign it, `take` the only packages a host may ever take from it, `services` the managed
+//! services in place of the fixed ones, and `releases` the versions each release can install, newest first.
+//! `install_packages` and `units` answer for the version chosen from the source, or for the system's own packages
+//! without one. The version need not be in `releases`: hosts keep the one they installed after the plugin stops
+//! offering it, so checking a new choice is the host's job.
 
+use crate::package::check_path;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,6 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const MAX_SAFE: i64 = (1 << 53) - 1;
 pub const API: u32 = 1;
 pub const MANAGERS: [&str; 3] = ["apt", "dnf", "pacman"];
+const SOURCE_MANAGERS: [&str; 2] = ["apt", "dnf"];
 const REQUIRES: [&str; 1] = ["docker"];
 const PERMISSIONS: [&str; 5] = ["network", "docker", "system-files", "users", "scheduled"];
 
@@ -24,6 +36,8 @@ pub struct Manifest {
     pub version: String,
     pub name: Text,
     pub summary: Text,
+    #[serde(default)]
+    pub description: Text,
     pub author: String,
     pub agent: String,
     #[serde(default)]
@@ -42,6 +56,36 @@ pub struct Manifest {
     pub queries: Vec<Query>,
     #[serde(default)]
     pub actions: Vec<Action>,
+    #[serde(default)]
+    pub sources: Vec<Repository>,
+    #[serde(default)]
+    pub themes: Vec<String>,
+    #[serde(default)]
+    pub commands: Vec<Command>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Repository {
+    pub manager: String,
+    pub url: String,
+    pub suite: Option<String>,
+    pub component: Option<String>,
+    pub key: String,
+    #[serde(default)]
+    pub signed_metadata: bool,
+    pub packages: Vec<String>,
+    pub take: Vec<String>,
+    pub pin: Option<String>,
+    pub services: Option<Vec<String>>,
+    pub releases: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Command {
+    pub name: Text,
+    pub command: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -234,6 +278,12 @@ impl Packages {
     }
 }
 
+impl Repository {
+    pub fn fill(template: &str, version: &str, release: &str) -> String {
+        template.replace("{version}", version).replace("{release}", release)
+    }
+}
+
 impl Manifest {
     #[cfg(feature = "toml")]
     pub fn from_toml(text: &str) -> Result<Manifest, String> {
@@ -251,6 +301,66 @@ impl Manifest {
             .filter(|m| self.packages.get(m).is_some())
             .collect();
         if listed.is_empty() { MANAGERS.to_vec() } else { listed }
+    }
+
+    pub fn is_local(&self) -> bool {
+        !self.themes.is_empty() || !self.commands.is_empty()
+    }
+
+    pub(crate) fn host_parts(&self) -> impl Iterator<Item = &'static str> {
+        [
+            ("requires", !self.requires.is_empty()),
+            ("permissions", !self.permissions.is_empty()),
+            ("packages", MANAGERS.iter().any(|m| self.packages.get(m).is_some())),
+            ("services", !self.services.is_empty()),
+            ("ports", !self.ports.is_empty()),
+            ("logs", !self.logs.is_empty()),
+            ("queries", !self.queries.is_empty()),
+            ("actions", !self.actions.is_empty()),
+            ("sources", !self.sources.is_empty()),
+        ]
+        .into_iter()
+        .filter_map(|(part, present)| present.then_some(part))
+    }
+
+    pub fn repository(&self, manager: &str) -> Option<&Repository> {
+        self.sources.iter().find(|s| s.manager == manager)
+    }
+
+    /// The versions of all official sources, newest first.
+    pub fn source_versions(&self) -> Vec<&str> {
+        let parts = |v: &str| {
+            v.split('.')
+                .map(|part| part.parse().unwrap_or(u64::MAX))
+                .collect::<Vec<_>>()
+        };
+        let versions = self.sources.iter().flat_map(|s| s.releases.values().flatten());
+        let mut versions: Vec<&str> = versions.map(String::as_str).collect();
+        versions.sort_by(|a, b| parts(b).cmp(&parts(a)).then(a.cmp(b)));
+        versions.dedup();
+        versions
+    }
+
+    pub fn install_packages(&self, manager: &str, source_version: Option<&str>) -> Vec<String> {
+        match self.repository(manager).zip(source_version) {
+            Some((source, version)) => filled(&source.packages, version),
+            None => self.packages.get(manager).cloned().unwrap_or_default(),
+        }
+    }
+
+    pub fn units(&self, manager: &str, source_version: Option<&str>) -> Vec<String> {
+        self.source_units(manager, source_version).unwrap_or_else(|| {
+            self.services
+                .iter()
+                .filter_map(|s| s.unit.as_ref()?.get(manager))
+                .map(Into::into)
+                .collect()
+        })
+    }
+
+    pub(crate) fn source_units(&self, manager: &str, source_version: Option<&str>) -> Option<Vec<String>> {
+        let (source, version) = self.repository(manager).zip(source_version)?;
+        Some(filled(source.services.as_ref()?, version))
     }
 
     pub fn query(&self, id: &str) -> Option<&Query> {
@@ -303,9 +413,25 @@ impl Manifest {
         }
         if !version(&self.agent) {
             e.add("agent", "must be three dot-separated numbers such as 0.1.0");
+        } else if ["0.0.", "0.1.0"].iter().any(|old| self.agent.starts_with(old)) {
+            let new = [
+                ("description", !self.description.is_empty()),
+                ("sources", !self.sources.is_empty()),
+                ("themes", !self.themes.is_empty()),
+                ("commands", !self.commands.is_empty()),
+            ];
+            for (field, _) in new.iter().filter(|(_, used)| *used) {
+                e.add(
+                    "agent",
+                    format!("must be at least 0.1.1, because older versions do not know {field}"),
+                );
+            }
         }
         e.text("name", &self.name, 64);
         e.text("summary", &self.summary, 200);
+        if !self.description.is_empty() {
+            e.lines("description", &self.description, 2000);
+        }
         if !line(&self.author, 64) {
             e.add("author", "must be 1 to 64 characters without control characters");
         }
@@ -321,6 +447,42 @@ impl Manifest {
             }
             for name in names.iter().filter(|n| !package(n)) {
                 e.add(format!("packages.{manager}"), format!("{name:?} is not a package name"));
+            }
+        }
+        e.unique("sources", self.sources.iter().map(|s| s.manager.as_str()));
+        for (i, source) in self.sources.iter().enumerate() {
+            e.source(&format!("sources[{i}]"), source, &self.packages);
+        }
+        if self.is_local() {
+            for part in self.host_parts() {
+                e.add(
+                    part,
+                    "a plugin with themes or commands runs on this computer and takes nothing for hosts",
+                );
+            }
+        }
+        if self.themes.len() > 32 {
+            e.add("themes", "at most 32");
+        }
+        e.unique("themes", self.themes.iter().map(String::as_str));
+        for theme in &self.themes {
+            if !theme.ends_with(".json") || theme.contains('/') || check_path(theme).is_err() {
+                e.add(
+                    "themes",
+                    format!("{theme:?} must be the name of a .json file at the top of the package"),
+                );
+            }
+        }
+        if self.commands.len() > 64 {
+            e.add("commands", "at most 64");
+        }
+        for (i, c) in self.commands.iter().enumerate() {
+            e.text(&format!("commands[{i}].name"), &c.name, 64);
+            if !line(&c.command, 1000) {
+                e.add(
+                    format!("commands[{i}].command"),
+                    "must be 1 to 1000 characters without control characters",
+                );
             }
         }
         let managers = self.managers();
@@ -527,7 +689,118 @@ impl Errors {
         }
     }
 
+    fn source(&mut self, path: &str, s: &Repository, packages: &Packages) {
+        let apt = s.manager == "apt";
+        if !SOURCE_MANAGERS.contains(&s.manager.as_str()) {
+            self.add(
+                format!("{path}.manager"),
+                format!("{:?} is not one of {SOURCE_MANAGERS:?}", s.manager),
+            );
+        } else if packages.get(&s.manager).is_none() {
+            self.add(format!("{path}.manager"), format!("[packages] has no {}", s.manager));
+        }
+        if s.url
+            .strip_prefix("https://")
+            .is_none_or(|rest| rest.is_empty() || rest.starts_with('/'))
+        {
+            self.add(format!("{path}.url"), "must start with https:// and a host name");
+        }
+        let url = if apt {
+            s.url.clone()
+        } else {
+            s.url.replace("$basearch", "")
+        };
+        if s.url.len() > 200 || !template(&url, 200, "A-Za-z0-9._~/:-") {
+            self.add(
+                format!("{path}.url"),
+                "must be at most 200 characters of A-Za-z0-9._~/:-, {version}, {release} and, for dnf, $basearch",
+            );
+        }
+        for (key, value) in [("suite", &s.suite), ("component", &s.component)] {
+            match value {
+                Some(value) if apt => self.template(&format!("{path}.{key}"), value, "a-z0-9./-"),
+                Some(_) => self.add(format!("{path}.{key}"), "only for apt"),
+                None if apt => self.add(format!("{path}.{key}"), "apt needs it"),
+                None => {}
+            }
+        }
+        match &s.pin {
+            Some(pin) if apt => self.template(&format!("{path}.pin"), pin, PATTERN),
+            Some(_) => self.add(format!("{path}.pin"), "only for apt"),
+            None => {}
+        }
+        if apt && s.signed_metadata {
+            self.add(format!("{path}.signed_metadata"), "only for dnf");
+        }
+        if let Err(msg) = check_path(&s.key) {
+            self.add(format!("{path}.key"), msg);
+        }
+        for (key, list) in [("packages", &s.packages), ("take", &s.take)] {
+            if !(1..=32).contains(&list.len()) {
+                self.add(format!("{path}.{key}"), "must have 1 to 32 entries");
+            }
+        }
+        for name in s.packages.iter().filter(|n| !package(&n.replace("{version}", "0"))) {
+            self.add(format!("{path}.packages"), format!("{name:?} is not a package name"));
+        }
+        for pattern in &s.take {
+            self.template(&format!("{path}.take"), pattern, PATTERN);
+        }
+        let services = s.services.as_deref().unwrap_or_default();
+        if services.len() > 8 {
+            self.add(format!("{path}.services"), "at most 8");
+        }
+        for name in services.iter().filter(|n| !unit(&n.replace("{version}", "0"))) {
+            self.add(
+                format!("{path}.services"),
+                format!("{name:?} is not a systemd service name (name.service)"),
+            );
+        }
+        if s.releases.is_empty() {
+            self.add(format!("{path}.releases"), "must have at least one entry");
+        }
+        for (release, versions) in &s.releases {
+            if !(1..=32).contains(&release.len())
+                || !release.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            {
+                self.add(
+                    format!("{path}.releases"),
+                    format!("{release:?} must be 1 to 32 characters of a-z and 0-9"),
+                );
+            }
+            let path = format!("{path}.releases.{release}");
+            if versions.is_empty() {
+                self.add(&path, "must have at least one entry");
+            }
+            self.unique(&path, versions.iter().map(String::as_str));
+            for version in versions.iter().filter(|v| !source_version(v)) {
+                self.add(
+                    &path,
+                    format!("{version:?} must be dot-separated numbers of at most 16 characters"),
+                );
+            }
+        }
+    }
+
+    fn template(&mut self, path: &str, value: &str, set: &str) {
+        if !template(value, 128, set) {
+            self.add(
+                path,
+                format!("{value:?} must be 1 to 128 characters of {set}, {{version}} and {{release}}"),
+            );
+        }
+    }
+
     fn text(&mut self, path: &str, text: &Text, max: usize) {
+        self.texts(path, text, max, line, "");
+    }
+
+    fn lines(&mut self, path: &str, text: &Text, max: usize) {
+        let valid = |s: &str, max| line(&s.replace('\n', " "), max);
+        self.texts(path, text, max, valid, " other than newlines");
+    }
+
+    fn texts(&mut self, path: &str, text: &Text, max: usize, valid: fn(&str, usize) -> bool, except: &str) {
         if !text.contains_key("en") {
             self.add(path, "needs an en entry");
         }
@@ -535,10 +808,10 @@ impl Errors {
             if !lang_tag(lang) {
                 self.add(path, format!("{lang:?} is not a language tag"));
             }
-            if !line(value, max) {
+            if !valid(value, max) {
                 self.add(
                     format!("{path}.{lang}"),
-                    format!("must be 1 to {max} characters without control characters"),
+                    format!("must be 1 to {max} characters without control characters{except}"),
                 );
             }
         }
@@ -818,6 +1091,22 @@ pub fn version(s: &str) -> bool {
         && parts.iter().all(|p| {
             (1..=9).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()) && (p.len() == 1 || !p.starts_with('0'))
         })
+}
+
+fn filled(templates: &[String], version: &str) -> Vec<String> {
+    templates.iter().map(|t| Repository::fill(t, version, "")).collect()
+}
+
+const PATTERN: &str = "A-Za-z0-9.+_:*-";
+
+fn template(s: &str, max: usize, set: &str) -> bool {
+    (1..=max).contains(&s.len()) && chars(set).is_ok_and(|set| in_set(set, &Repository::fill(s, "0", "0")))
+}
+
+fn source_version(s: &str) -> bool {
+    s.len() <= 16
+        && s.split('.')
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
 fn lang_tag(s: &str) -> bool {

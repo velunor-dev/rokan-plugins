@@ -5,8 +5,9 @@
 //! call, polls for cancellation, and on every way out sends SIGKILL to the session's process group and reaps the
 //! engine; it dispatches: `update` falls back to `install`, a lifecycle function that is not exported is skipped, and
 //! `services` and `logs` list those blocks as hosts show them. `stop_services` is the uninstall step that stops the
-//! managed services before the function runs. A process the script moved to another process group or session is not
-//! reached.
+//! managed services before the function runs. Which services are managed follows `ctx.source_version`, the version
+//! chosen from the plugin's official source (none: the system's own packages). A process the script moved to another
+//! process group or session is not reached.
 //! Memory stays bounded whatever the script does: the engine refuses a query result over `MAX_RESULT`, the parent
 //! holds at most one line from the engine at a time and refuses one over `MAX_LINE`, and log entries go to the
 //! caller one by one, at most `MAX_LOG_ENTRIES` per call, each cut to `MAX_STRING` bytes.
@@ -139,12 +140,19 @@ pub struct Ctx {
     pub old_version: Option<String>,
     pub package_dir: PathBuf,
     pub package_manager: Option<String>,
+    pub source_version: Option<String>,
     pub version: String,
 }
 
 impl Ctx {
     /// `ctx` on this host: its package manager, `ID` and `VERSION_ID` from `/etc/os-release`, its architecture.
-    pub fn new(m: &Manifest, package_dir: PathBuf, data_dir: PathBuf, old_version: Option<String>) -> Ctx {
+    pub fn new(
+        m: &Manifest,
+        package_dir: PathBuf,
+        data_dir: PathBuf,
+        old_version: Option<String>,
+        source_version: Option<String>,
+    ) -> Ctx {
         let release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
         Ctx {
             arch: std::env::consts::ARCH.into(),
@@ -155,6 +163,7 @@ impl Ctx {
             old_version,
             package_dir,
             package_manager: package_manager().map(Into::into),
+            source_version,
             version: m.version.clone(),
         }
     }
@@ -535,11 +544,11 @@ mod runner {
     /// `systemctl disable --now` for each managed service, as hosts do on uninstall when the user chose to stop them.
     /// The first failure ends the uninstall there, like any failed lifecycle step; the services stopped so far stay
     /// stopped.
-    pub fn stop_services(m: &Manifest, manager: Option<&str>, log: &mut dyn FnMut(String)) -> Result<(), Error> {
-        let manager = manager.unwrap_or_default();
-        for unit in m.services.iter().filter_map(|s| s.unit.as_ref()?.get(manager)) {
+    pub fn stop_services(m: &Manifest, ctx: &Ctx, log: &mut dyn FnMut(String)) -> Result<(), Error> {
+        let manager = ctx.package_manager.as_deref().unwrap_or_default();
+        for unit in m.units(manager, ctx.source_version.as_deref()) {
             let out = Command::new("systemctl")
-                .args(["disable", "--now", unit])
+                .args(["disable", "--now", &unit])
                 .env_clear()
                 .env("PATH", PATH)
                 .env("LC_ALL", "C")
@@ -561,9 +570,9 @@ mod runner {
     }
 
     /// The `services` or `logs` block: each entry of the manifest list in order, a `from` entry expanded into its
-    /// query's rows. Services name the unit and whether the lifecycle manages it (fixed ones only); every entry says
-    /// whether the host may use it. A query that fails gives one entry with its error instead; cancelling ends the
-    /// whole list.
+    /// query's rows; the services an official source names for itself come first, in place of the fixed ones. Services
+    /// name the unit and whether the lifecycle manages it (not those from queries); every entry says whether the host
+    /// may use it. A query that fails gives one entry with its error instead; cancelling ends the whole list.
     fn listing(run: &mut Run, m: &Manifest, services: bool, request: Request) -> Result<Value, Error> {
         let manager = request.ctx.package_manager.clone().unwrap_or_default();
         let mut out = Vec::new();
@@ -574,10 +583,15 @@ mod runner {
                 json!({ "source": name, "available": available })
             }
         };
+        let source_version = request.ctx.source_version.as_deref();
+        let replaced = services.then(|| m.source_units(&manager, source_version)).flatten();
+        out.extend(replaced.iter().flatten().map(|unit| entry(Some(unit), true, true)));
         let mut query = request;
         for source in if services { &m.services } else { &m.logs } {
             if let Some(unit) = source.unit.as_ref().and_then(|u| u.get(&manager)) {
-                out.push(entry(Some(unit), true, true));
+                if replaced.is_none() {
+                    out.push(entry(Some(unit), true, true));
+                }
             } else if let Some(file) = source.file.as_ref().and_then(|f| f.get(&manager)) {
                 out.push(entry(Some(file), false, log_available(file)));
             } else if let Some(id) = &source.from {

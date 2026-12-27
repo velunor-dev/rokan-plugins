@@ -21,6 +21,8 @@ export interface Context {
   /** `VERSION_ID` from /etc/os-release, such as "12", "24.04", "9.5"; null on Arch. */
   readonly distro_version: string | null;
   readonly arch: "x86_64" | "aarch64";
+  /** The version chosen from the plugin's official package source, such as "18"; null for the system's own packages. */
+  readonly source_version: string | null;
   /** The version being replaced, during `update` only. */
   readonly old_version: string | null;
 }

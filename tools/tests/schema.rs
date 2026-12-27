@@ -36,7 +36,7 @@ fn schema_rejects_what_the_tool_rejects() {
     for (toml, from, to) in [
         (&postgresql, "id = \"postgresql\"", "id = \"PostgreSQL\""),
         (&postgresql, "version = \"", "version = \"v"),
-        (&postgresql, "agent = \"0.1.0\"", "agent = \"0.1.0\"\nlicence = \"MIT\""),
+        (&postgresql, "agent = \"0.1.1\"", "agent = \"0.1.1\"\nlicence = \"MIT\""),
         (
             &redis,
             "unit = { apt = \"redis-server.service\"",

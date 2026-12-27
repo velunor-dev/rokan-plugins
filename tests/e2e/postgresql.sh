@@ -1,4 +1,5 @@
-# PostgreSQL plugin scenarios on a Debian systemd container with the stock packages (run through run.sh).
+# PostgreSQL plugin scenarios in a Debian or Rocky Linux systemd container, with the distribution's packages or a
+# version from the official source (run through run.sh). What concerns Debian's clusters runs on Debian only.
 # Covers every query and action, rows that vanish before their action runs, names the page cannot pass back, a
 # cluster that must stay stopped, a cluster whose paths contain a space, the dnf install path's refusal to guess, and
 # uninstall with and without stopping the managed service (which stops every cluster, a manual one the user started
@@ -12,26 +13,57 @@ PW2='second-secret-2'
 section "install as the agent does: prepare, packages, install, start the managed service"
 call prepare
 succeeds "prepare (not exported) is skipped"
-DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql >/dev/null 2>&1
-call install
-succeeds "install leaves Debian's own cluster alone"
-systemctl enable --now postgresql.service
-ver=$(pg_lsclusters --no-header | awk '{ print $1; exit }')
-main="postgresql@$ver-main.service"
-LOG=/var/log/postgresql/postgresql-$ver-main.log
-su postgres -c "psql -qXc \"ALTER SYSTEM SET log_statement = 'all'\"" && systemctl restart "$main"
-same "the main cluster runs" online "$(pg_lsclusters --no-header | awk '$2 == "main" { print $4 }')"
+install_packages
+if [ "$manager" = apt ]; then
+  unit=postgresql.service
+  ver=$(pg_lsclusters --no-header | awk '{ print $1; exit }')
+  main="postgresql@$ver-main.service"
+  LOG=/var/log/postgresql/postgresql-$ver-main.log
+  call install
+  succeeds "install leaves Debian's own cluster alone"
+else
+  unit=postgresql${SOURCE:+-$SOURCE}.service
+  main=$unit
+  data=/var/lib/pgsql/${SOURCE:+$SOURCE/}data
+  call install
+  succeeds "install initialises a cluster"
+  same "in the package's own directory" "${SOURCE:-$(rpm -q --qf '%{version}' postgresql-server | cut -d. -f1)}" "$(cat "$data/PG_VERSION")"
+  before=$(stat -c %i "$data/PG_VERSION")
+  call install
+  succeeds "install again"
+  same "leaves it alone" "$before" "$(stat -c %i "$data/PG_VERSION")"
+fi
+systemctl enable --now "$unit"
+su postgres -c "psql -qXc \"ALTER SYSTEM SET log_statement = 'all'\"" && system_update && systemctl restart "$main"
+same "the main cluster runs" active "$(systemctl is-active "$main")"
+[ -z "$SOURCE" ] || same "in the chosen version" "$SOURCE" \
+  "$(su postgres -c "psql -tAXc 'SHOW server_version'" | cut -d. -f1)"
 
 section "services and logs"
 call services
-expect "postgresql.service is managed, the cluster unit is shown" \
-  ".ok == [{\"unit\":\"postgresql.service\",\"managed\":true,\"available\":true},{\"unit\":\"$main\",\"managed\":false,\"available\":true}]"
-call logs
-expect "the cluster's log file" ".ok == [{\"source\":\"$LOG\",\"available\":true}]"
-systemctl stop "$main"
-same "a stopped cluster leaves postgresql.service active, hence the cluster units" "active inactive" \
-  "$(systemctl is-active postgresql.service) $(systemctl is-active "$main")"
-systemctl start "$main"
+if [ "$manager" = apt ]; then
+  expect "postgresql.service is managed, the cluster unit is shown" \
+    ".ok == [{\"unit\":\"$unit\",\"managed\":true,\"available\":true},{\"unit\":\"$main\",\"managed\":false,\"available\":true}]"
+  call logs
+  expect "the cluster's log file" ".ok == [{\"source\":\"$LOG\",\"available\":true}]"
+  systemctl stop "$main"
+  same "a stopped cluster leaves postgresql.service active, hence the cluster units" "active inactive" \
+    "$(systemctl is-active postgresql.service) $(systemctl is-active "$main")"
+  systemctl start "$main"
+else
+  expect "the one service is managed" ".ok == [{\"unit\":\"$unit\",\"managed\":true,\"available\":true}]"
+  call logs
+  expect "the service's journal" ".ok == [{\"source\":\"$unit\",\"available\":true}]"
+fi
+
+if [ -n "$SOURCE" ]; then
+  section "beside a server of another version, which has the default port"
+  move() { su postgres -c "psql $1 -qXc 'ALTER SYSTEM $2'" && systemctl restart "$main"; }
+  move "" "SET port = 5433"
+  call queries.databases
+  expect "the chosen version is asked" '.ok.rows | map(.name) | index("postgres") != null'
+  move "-p 5433" "RESET port"
+fi
 
 section "databases and roles"
 call queries.databases
@@ -81,9 +113,24 @@ call actions.drop_database '{"row":"app_db"}'
 succeeds "drop the database"
 call actions.drop_role '{"row":"app"}'
 succeeds "then the role"
+[ "$manager" = apt ] || LOG=$(ls "$data"/log/*.log)
 statements=$(grep -c 'statement:' "$LOG")
 if [ "$statements" -gt 0 ]; then pass "the log holds the statements ($statements)"; else fail "no statement was logged"; fi
 absent "no password in $LOG" -aF -e "$PW" -e "$PW2" "$LOG"
+
+if [ "$manager" != apt ]; then
+  section "uninstall leaves the service alone unless asked"
+  call uninstall
+  succeeds "uninstall"
+  same "still running" active "$(systemctl is-active "$unit")"
+  FLAGS=--stop-services call uninstall
+  succeeds "uninstall --stop-services"
+  same "logs" "Stopped and disabled $unit." "$log"
+  same "stopped and disabled when asked" "inactive disabled" \
+    "$(systemctl is-active "$unit") $(systemctl is-enabled "$unit")"
+  finish
+  exit
+fi
 
 section "a manual cluster is never started, a cluster with spaces has no log"
 pg_createcluster --start-conf=manual "$ver" manual >/dev/null
@@ -121,12 +168,15 @@ same "which stops every cluster, the manual one too" "down down down" \
   "$(pg_lsclusters --no-header | awk '{ printf "%s%s", sep, $4; sep = " " }')"
 
 section "dnf hosts: an unreadable PG_VERSION is not initialised over"
-mkdir -p /var/lib/pgsql/data
-printf '1\377\n' > /var/lib/pgsql/data/PG_VERSION
-ctx='{"id":"postgresql","version":"1.0.0","package_dir":"/plugin","data_dir":"/tmp","package_manager":"dnf","distro":"fedora","distro_version":"41","arch":"aarch64","old_version":null}'
+for v in '' 18; do
+data=/var/lib/pgsql/${v:+$v/}data
+mkdir -p "$data"
+printf '1\377\n' > "$data/PG_VERSION"
+ctx='{"id":"postgresql","version":"1.0.0","package_dir":"/plugin","data_dir":"/tmp","package_manager":"dnf","distro":"fedora","distro_version":"41","arch":"aarch64","source_version":'${v:+\"}${v:-null}${v:+\"}',"old_version":null}'
 out=$(printf '{"dir":"/plugin","function":"install","ctx":%s,"args":null,"seconds":30}' "$ctx" | (cd /tmp && rokan-plugin __js) | tail -n 1)
-printf '  install as on dnf -> %s\n' "$out"
+printf '  install as on dnf, source version %s -> %s\n' "${v:-none}" "$out"
 # The engine protocol has no exit status; its last line is the reply.
-if printf '%s' "$out" | jq -e '.error.kind == "fail" and (.error.message | startswith("Cannot tell whether a database cluster already exists in /var/lib/pgsql/data (rokan.read: /var/lib/pgsql/data/PG_VERSION: not valid UTF-8"))' >/dev/null; then pass "stops and says why"; else fail "stops and says why"; fi
+if printf '%s' "$out" | jq -e '.error.kind == "fail" and (.error.message | startswith("Cannot tell whether a database cluster already exists in '"$data"' (rokan.read: '"$data"'/PG_VERSION: not valid UTF-8"))' >/dev/null; then pass "stops and says why"; else fail "stops and says why"; fi
+done
 
 finish

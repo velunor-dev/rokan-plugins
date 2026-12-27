@@ -8,6 +8,7 @@ array of calls made against it in order. A call is:
 | `call` | `install`, `queries.<id>`, `actions.<id>`, `services`, `logs` and so on |
 | `args` | the action's arguments (omitted: none) |
 | `old_version` | `ctx.old_version` for `update` |
+| `source_version` | `ctx.source_version` (omitted: `null`) |
 | `stop_services` | `true`: the caller stops and disables the managed services before `uninstall` |
 | `ok` | the expected result: `null` for lifecycle functions and actions, `{ rows, truncated, invalid }` for queries, the entry list for `services` and `logs` |
 | `error` | the expected `{ "kind", "message" }`; without `message` only the kind is compared |

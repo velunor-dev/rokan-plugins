@@ -1,17 +1,49 @@
 api = 1
 id = "postgresql"
-version = "1.0.2"
+version = "1.1.0"
 name = { en = "PostgreSQL", zh-Hans = "PostgreSQL" }
 summary = { en = "Relational database", zh-Hans = "关系型数据库" }
+description = { en = "Installs PostgreSQL and manages its databases, roles, services and logs. Use the version the system comes with, or install 15 to 19 from the official source.", zh-Hans = "安装 PostgreSQL，管理数据库、角色、服务和日志。可使用系统自带的版本，或从官方源安装 15 到 19。" }
 author = "Rokan"
-agent = "0.1.0"
+agent = "0.1.1"
 
 [packages]
 apt = ["postgresql"]
 dnf = ["postgresql-server"]
 pacman = ["postgresql"]
 
-# postgresql.service is the managed service everywhere. On Debian and Ubuntu it only starts and stops the clusters
+# The project's own repositories (PGDG). One rpm key signs the x86-64 repositories, the other the ARM64 ones.
+[[sources]]
+manager = "apt"
+url = "https://apt.postgresql.org/pub/repos/apt"
+suite = "{release}-pgdg"
+component = "main"
+key = "pgdg-deb.asc"
+packages = ["postgresql-{version}"]
+take = ["postgresql-{version}", "postgresql-{version}-*", "postgresql-client-{version}", "postgresql-common", "postgresql-client-common", "libpq5"]
+
+[sources.releases]
+bookworm = ["19", "18", "17", "16", "15"]
+trixie = ["19", "18", "17", "16", "15"]
+jammy = ["19", "18", "17", "16", "15"]
+noble = ["19", "18", "17", "16", "15"]
+resolute = ["19", "18", "17", "16", "15"]
+
+[[sources]]
+manager = "dnf"
+url = "https://download.postgresql.org/pub/repos/yum/{version}/redhat/rhel-{release}-$basearch"
+key = "pgdg-rpm.asc"
+signed_metadata = true
+packages = ["postgresql{version}-server"]
+take = ["postgresql{version}*"]
+services = ["postgresql-{version}.service"]
+
+[sources.releases]
+8 = ["18", "17", "16", "15"]
+9 = ["19", "18", "17", "16", "15"]
+10 = ["19", "18", "17", "16", "15"]
+
+# postgresql.service is the managed service, except with the official dnf source, which names its own. On Debian and Ubuntu it only starts and stops the clusters
 # (postgresql@<version>-<name>.service) whose start.conf says auto, Debian's rule; each cluster is listed for display
 # and its own buttons through the units query, and writes its log to a file under /var/log/postgresql rather than to
 # the journal, which the logs query names.

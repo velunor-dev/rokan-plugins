@@ -1,4 +1,5 @@
-//! `check` on whole plugin directories: the repository's plugins, then one broken variant per script and icon rule.
+//! `check` on whole plugin directories: the repository's plugins, then one broken variant per script and icon rule, and
+//! per rule about the files a manifest names, which the hosts' reader refuses too.
 
 use rokan_plugin::check::check;
 use std::path::Path;
@@ -10,7 +11,7 @@ version = "1.0.0"
 name = { en = "Demo" }
 summary = { en = "A demo" }
 author = "Rokan"
-agent = "0.1.0"
+agent = "0.1.1"
 
 [[queries]]
 id = "items"
@@ -216,11 +217,99 @@ fn script_and_icon_rules() {
 
 #[test]
 fn manifest_only_plugin_needs_no_scripts() {
-    let manifest = MANIFEST.split("[[queries]]").next().unwrap();
+    let empty = MANIFEST.split("[[queries]]").next().unwrap();
+    let manifest = format!("{empty}[packages]\napt = [\"demo\"]\n");
     assert_eq!(
-        errors(&[("plugin.toml", manifest), ("server.js", ""), ("ui.js", "")]),
+        errors(&[("plugin.toml", &manifest), ("server.js", ""), ("ui.js", "")]),
         Vec::<String>::new()
     );
+    let scripts_only = [
+        ("plugin.toml", empty),
+        ("server.js", "export function install() {}"),
+        ("ui.js", ""),
+    ];
+    assert_eq!(errors(&scripts_only), Vec::<String>::new());
+    assert_eq!(
+        errors(&[("plugin.toml", empty), ("server.js", ""), ("ui.js", "")]),
+        ["the plugin does nothing: it has no server.js, and its manifest names nothing to install, show or add"]
+    );
+}
+
+const KEY: &str = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nbWFkZSB1cA==\n-----END PGP PUBLIC KEY BLOCK-----\n";
+
+#[test]
+fn named_files() {
+    let header = MANIFEST.split("[[queries]]").next().unwrap();
+    let host = format!(
+        "{header}[packages]\ndnf = [\"demo\"]\n[[sources]]\nmanager = \"dnf\"\nurl = \"https://example.com\"\n\
+         key = \"rpm.asc\"\npackages = [\"demo\"]\ntake = [\"demo\"]\nreleases = {{ \"9\" = [\"1\"] }}\n"
+    );
+    let local = format!("{header}themes = [\"mocha.json\"]\n");
+    let two_keys = format!("\n{KEY}{KEY}");
+    let private = KEY.replace("PUBLIC", "PRIVATE");
+    for (manifest, file, text, expected) in [
+        (&host, "rpm.asc", KEY, None),
+        (&host, "rpm.asc", &two_keys, None),
+        (
+            &host,
+            "rpm.asc",
+            "",
+            Some("rpm.asc: named by sources[0].key but not in the package"),
+        ),
+        (
+            &host,
+            "rpm.asc",
+            "\u{99}\u{1}",
+            Some("rpm.asc: not an ASCII-armored PGP public key"),
+        ),
+        (
+            &host,
+            "rpm.asc",
+            &private,
+            Some("rpm.asc: not an ASCII-armored PGP public key"),
+        ),
+        (&local, "mocha.json", "{\"name\": \"Mocha\"}", None),
+        (
+            &local,
+            "mocha.json",
+            "",
+            Some("mocha.json: named by themes but not in the package"),
+        ),
+        (&local, "mocha.json", "[1]", Some("mocha.json: not a JSON object")),
+        (&local, "mocha.json", "{", Some("mocha.json: not a JSON object")),
+        (
+            &local,
+            "server.js",
+            "export {};",
+            Some("server.js: a plugin that runs on this computer has no scripts"),
+        ),
+        (
+            &local,
+            "ui.js",
+            "export {};",
+            Some("ui.js: a plugin that runs on this computer has no scripts"),
+        ),
+    ] {
+        let mut files = vec![("plugin.toml", manifest.as_str()), ("server.js", ""), ("ui.js", "")];
+        if file.ends_with(".js") {
+            files.push(("mocha.json", "{}"));
+        }
+        files.push((file, text));
+        assert_eq!(errors(&files), Vec::from_iter(expected), "{file} {text:?}");
+        let dir = plugin(&files);
+        let entries: Vec<_> = rokan_plugin::package::collect(dir.path(), 0)
+            .unwrap()
+            .into_iter()
+            .map(|f| rokan_plugin_core::package::Entry {
+                data: std::fs::read(&f.source).unwrap(),
+                path: f.path,
+                executable: false,
+            })
+            .collect();
+        let json = rokan_plugin_core::manifest::canonical_json(manifest).unwrap();
+        let read = rokan_plugin_core::package::read(&rokan_plugin_core::package::write(&json, &entries));
+        assert_eq!(read.err().as_deref(), expected, "{file} {text:?}");
+    }
 }
 
 #[test]

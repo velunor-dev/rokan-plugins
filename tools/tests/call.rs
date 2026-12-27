@@ -1,6 +1,7 @@
 //! `call::call`, the parent side every host shares, where no contract case reaches: cancelling, time limits, the cap
 //! on a line from the engine, what the parent makes of the engine's messages, and that the helper is killed and
-//! reaped on every way out. `rokan-plugin` is the engine (`rokan-plugin __js`), or a stand-in shell script.
+//! reaped on every way out; and the services an official source names, which need a package manager to be set.
+//! `rokan-plugin` is the engine (`rokan-plugin __js`), or a stand-in shell script.
 
 use rokan_plugin_core::call::{self, Ctx, Kind, Request};
 use rokan_plugin_core::manifest::Manifest;
@@ -49,7 +50,7 @@ fn request(manifest: &Manifest, dir: &Path, data: &Path, function: &str) -> Requ
     Request {
         dir: dir.to_path_buf(),
         function: function.into(),
-        ctx: Ctx::new(manifest, dir.to_path_buf(), data.to_path_buf(), None),
+        ctx: Ctx::new(manifest, dir.to_path_buf(), data.to_path_buf(), None, None),
         args: Some(serde_json::json!({})),
         seconds: 30,
     }
@@ -393,6 +394,38 @@ fn cancel_ends_a_listing_between_sources() {
     };
     let result = call::call(&engine, &manifest, request, &cancel, &mut |_| {});
     assert!(matches!(&result, Err(e) if e.kind == Kind::Cancelled), "{result:?}");
+}
+
+#[test]
+fn services_of_an_official_source() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_, dir, data) = package(
+        tmp.path(),
+        "export const queries = { a: () => [{ name: \"x.service\" }] };",
+    );
+    let toml = "api = 1\nid = \"demo\"\nversion = \"1.0.0\"\nname = { en = \"D\" }\nsummary = { en = \"D\" }\n\
+                author = \"R\"\nagent = \"0.1.1\"\n[packages]\ndnf = [\"demo\"]\n[[services]]\nfrom = \"a\"\n\
+                [[services]]\nunit = \"demo.service\"\n[[queries]]\nid = \"a\"\nlabel = { en = \"Q\" }\n\
+                columns = [{ id = \"name\", label = { en = \"N\" }, chars = \"a-z.\", max = 32 }]\n\
+                [[sources]]\nmanager = \"dnf\"\nurl = \"https://example.com\"\nkey = \"k\"\npackages = [\"demo\"]\n\
+                take = [\"demo\"]\nservices = [\"demo-{version}.service\"]\nreleases = { 9 = [\"18\"] }\n";
+    let manifest = Manifest::from_toml(toml).unwrap();
+    assert_eq!(manifest.validate(), Vec::<String>::new());
+    let row = json!({ "unit": "x.service", "managed": false, "available": true });
+    let fixed = |unit: &str| json!({ "unit": unit, "managed": true, "available": true });
+    for (source_version, expected) in [
+        (None, json!([row, fixed("demo.service")])),
+        (Some("18"), json!([fixed("demo-18.service"), row])),
+    ] {
+        let mut request = Request {
+            args: None,
+            ..request(&manifest, &dir, &data, "services")
+        };
+        request.ctx.package_manager = Some("dnf".into());
+        request.ctx.source_version = source_version.map(Into::into);
+        let listed = call::call(Path::new(ENGINE), &manifest, request, &|| false, &mut |_| {});
+        assert_eq!(listed, Ok(expected), "{source_version:?}");
+    }
 }
 
 /// `rokan-plugin __js` started by hand, in its caller's process group, with nobody reading its output: it ends

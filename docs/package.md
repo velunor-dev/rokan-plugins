@@ -15,7 +15,7 @@ SHA-256 identifies a release.
 - A `plugin.json` in the source directory is an error.
 
 Typical files: `server.js`, `ui.js`, `icon.svg`, further `.js` modules that `server.js` imports, data files the scripts read
-from `ctx.package_dir`.
+from `ctx.package_dir`, the public keys of official package sources; for a local plugin, its themes.
 
 ## Limits
 
@@ -29,6 +29,10 @@ A package that breaks any of these is refused whole, by `check`, `pack`, the app
 - No path that is also the directory of another (`a` and `a/b`).
 - At most 512 files, `plugin.json` included.
 - At most 16 MiB of file contents in total, `plugin.json` included; `plugin.json` at most 64 KiB.
+- Every `key` of [`[[sources]]`](manifest.md#sources) is a file of the package holding PGP public keys, and every one of
+  [`themes`](manifest.md#local-plugins) a file of the package holding a JSON object.
+- A local plugin has no `server.js` or `ui.js`. Any other plugin has a `server.js` or a manifest that names packages,
+  services, ports, logs, queries or actions.
 - A file or directory that cannot be read (opened, for files) stops the package; nothing is left out silently.
 
 `check` works on exactly these files: `server.js`, `ui.js` and `icon.svg` count only under those exact names (a
@@ -66,3 +70,18 @@ after the end, a wrong CRC or length, ustar or pax headers, base-256 or differen
 Optional; at most 32 KiB of UTF-8 SVG. The apps tint it with the text color, so it draws only with `currentColor`
 (every `fill`, `stroke` and `color` attribute is `currentColor` or `none`). It may not contain `<script`, `<image`,
 `<foreignObject`, `<style`, `style=`, `href=` or `url(`. Design it on a 24 × 24 view box.
+
+## Catalog index
+
+`rokan-plugin index <dir> <serial>` prints the index of an online catalog for the packages in `<dir>`, without a
+trailing newline:
+
+```json
+{"serial":3,"packages":[{"agent":"0.1.1","id":"redis","sha256":"…","size":20480,"version":"1.1.0"}]}
+```
+
+It reads every `.tar.gz` in the directory as the apps would and stops at the first one they would refuse, or whose name
+is not the one `pack` gave it, so no id and version can be listed twice. Entries are sorted by id, then version; `agent`
+is the manifest's, `size` is in bytes. Raise the serial number with every index you publish: an app refuses one lower
+than the last it saw. Several versions of a plugin may be listed, for apps whose agent is too old for the newest.
+Signing and uploading the index are separate steps.

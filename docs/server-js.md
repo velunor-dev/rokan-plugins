@@ -104,6 +104,7 @@ A frozen object describing the call (assigning to it throws `TypeError`):
 | `distro` | string or null | `ID` from `/etc/os-release` (`debian`, `ubuntu`, `fedora`, `rocky`, `arch` …). |
 | `distro_version` | string or null | `VERSION_ID` from `/etc/os-release` (`12`, `24.04`, `9.5`; none on Arch). Use it in `prepare` to refuse a release the plugin does not support. |
 | `arch` | string | `x86_64` or `aarch64`. |
+| `source_version` | string or null | The version the user chose from the plugin's official package source ([manifest.md](manifest.md#sources)), such as `18`; `null` for the system's own packages. The same in every call for as long as the plugin is installed. |
 | `old_version` | string or null | The version being replaced, during `update` only. |
 
 `rokan-plugin run` sets `package_manager` to null on a host with none of the three (such as a Mac).

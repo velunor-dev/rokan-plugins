@@ -20,6 +20,7 @@ pub struct Call {
     pub args: Option<Value>,
     pub data: Option<PathBuf>,
     pub old_version: Option<String>,
+    pub source_version: Option<String>,
     /// For `uninstall`: stop and disable the managed services (`[[services]] unit`) before the function runs.
     pub stop_services: bool,
 }
@@ -42,9 +43,8 @@ pub fn run(call: Call) -> Outcome {
                 eprintln!("{line}");
                 logs.push(line);
             };
-            let manager = request.ctx.package_manager.clone();
             let stopped = if call.stop_services {
-                call::stop_services(&manifest, manager.as_deref(), &mut log)
+                call::stop_services(&manifest, &request.ctx, &mut log)
             } else {
                 Ok(())
             };
@@ -77,6 +77,9 @@ fn prepare(call: &Call) -> Result<(Manifest, Request), String> {
     let function = Function::parse(&call.function)?;
     let (args, limit) = call::check_call(&manifest, &function, call.args.as_ref())?;
     call::check_options(&function, call.old_version.as_deref(), call.stop_services)?;
+    if call.source_version.is_some() && manifest.sources.is_empty() {
+        return Err("--source-version is only for a plugin with [[sources]]".into());
+    }
     let data = call
         .data
         .clone()
@@ -86,7 +89,13 @@ fn prepare(call: &Call) -> Result<(Manifest, Request), String> {
         .map_err(|e| format!("{}: {e}", data.display()))?;
     let data = data.canonicalize().map_err(|e| e.to_string())?;
     let request = Request {
-        ctx: Ctx::new(&manifest, dir.clone(), data, call.old_version.clone()),
+        ctx: Ctx::new(
+            &manifest,
+            dir.clone(),
+            data,
+            call.old_version.clone(),
+            call.source_version.clone(),
+        ),
         dir,
         function: function.name(),
         args,

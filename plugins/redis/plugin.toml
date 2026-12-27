@@ -1,10 +1,11 @@
 api = 1
 id = "redis"
-version = "1.0.2"
+version = "1.1.0"
 name = { en = "Redis", zh-Hans = "Redis" }
 summary = { en = "In-memory key-value store", zh-Hans = "内存键值数据库" }
+description = { en = "Installs Redis, shows its status and log, and changes its memory limit, eviction policy, addresses and password. Use the version the system comes with (Valkey on Fedora, RHEL 10 and Arch), or install 8.0 to 8.12 from the official source.", zh-Hans = "安装 Redis，查看状态和日志，管理内存上限、淘汰策略、监听地址和密码。可使用系统自带的版本（Fedora、RHEL 10 和 Arch 上为 Valkey），或从官方源安装 8.0 到 8.12。" }
 author = "Rokan"
-agent = "0.1.0"
+agent = "0.1.1"
 permissions = ["system-files"]
 
 # Fedora, RHEL 10 and Arch ship Valkey, the Redis fork, in place of Redis.
@@ -12,6 +13,37 @@ permissions = ["system-files"]
 apt = ["redis-server"]
 dnf = ["valkey"]
 pacman = ["valkey"]
+
+# One repository holds every version, so the chosen branch is pinned: by "pin" on apt, by "take" on dnf.
+[[sources]]
+manager = "apt"
+url = "https://packages.redis.io/deb"
+suite = "{release}"
+component = "main"
+key = "redis-deb.asc"
+packages = ["redis-server"]
+take = ["redis", "redis-server", "redis-sentinel", "redis-tools"]
+pin = "6:{version}.*"
+
+[sources.releases]
+bookworm = ["8.12", "8.10", "8.8", "8.6", "8.4", "8.2", "8.0"]
+trixie = ["8.12", "8.10", "8.8", "8.6", "8.4", "8.2", "8.0"]
+jammy = ["8.12", "8.10", "8.8", "8.6", "8.4", "8.2", "8.0"]
+noble = ["8.12", "8.10", "8.8", "8.6", "8.4", "8.2", "8.0"]
+resolute = ["8.12", "8.10", "8.8"]
+
+[[sources]]
+manager = "dnf"
+url = "https://packages.redis.io/rpm/rockylinux{release}"
+key = "redis-rpm.asc"
+packages = ["redis"]
+take = ["redis-{version}.*"]
+services = ["redis.service"]
+
+[sources.releases]
+8 = ["8.12", "8.10", "8.8", "8.6", "8.4", "8.2", "8.0"]
+9 = ["8.12", "8.10", "8.8", "8.6", "8.4", "8.2", "8.0"]
+10 = ["8.12", "8.10", "8.8"]
 
 [[services]]
 unit = { apt = "redis-server.service", dnf = "valkey.service", pacman = "valkey.service" }
